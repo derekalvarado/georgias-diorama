@@ -45,6 +45,7 @@ export interface DioramaStoreState {
 
   toolMode: ToolMode;
   isToolDrawerOpen: boolean;
+  isUiHidden: boolean;
   sculptBrush: SculptBrush;
   paintChannel: 0 | 1 | 2 | 3;
   brushSize: number; // world radius 0.6..2.4
@@ -71,6 +72,7 @@ export interface DioramaStoreState {
   setToolMode: (mode: ToolMode) => void;
   setToolDrawerOpen: (open: boolean) => void;
   toggleToolDrawer: () => void;
+  setUiHidden: (hidden: boolean) => void;
   setSculptBrush: (brush: SculptBrush) => void;
   setPaintChannel: (ch: 0 | 1 | 2 | 3) => void;
   setBrushSize: (size: number) => void;
@@ -123,6 +125,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
 
   toolMode: 'view',
   isToolDrawerOpen: false,
+  isUiHidden: false,
   sculptBrush: 'raise',
   paintChannel: 0,
   brushSize: 1.3,
@@ -164,6 +167,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       selectedObjectId: null,
       toolMode: 'view',
       isToolDrawerOpen: false,
+      isUiHidden: false,
       undoStack: [],
       redoStack: [],
     }));
@@ -188,6 +192,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       selectedObjectId: null,
       toolMode: 'view',
       isToolDrawerOpen: false,
+      isUiHidden: false,
       undoStack: [],
       redoStack: [],
     }));
@@ -221,6 +226,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     set({
       screen: 'menu',
       selectedObjectId: null,
+      isUiHidden: false,
     });
   },
 
@@ -256,6 +262,11 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   toggleToolDrawer: () =>
     set((s) => ({
       isToolDrawerOpen: s.toolMode === 'view' ? false : !s.isToolDrawerOpen,
+    })),
+  setUiHidden: (isUiHidden) =>
+    set((s) => ({
+      isUiHidden,
+      isToolDrawerOpen: isUiHidden ? false : s.isToolDrawerOpen,
     })),
 
   setSculptBrush: (sculptBrush) => set({ sculptBrush }),

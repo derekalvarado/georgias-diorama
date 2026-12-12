@@ -12,6 +12,8 @@ export function EditorScreen() {
   const returnToMenu = useDioramaStore((s) => s.returnToMenu);
   const worldName = useDioramaStore((s) => s.worldName);
   const isDirty = useDioramaStore((s) => s.isDirty);
+  const isUiHidden = useDioramaStore((s) => s.isUiHidden);
+  const setUiHidden = useDioramaStore((s) => s.setUiHidden);
 
   const [toast, setToast] = useState<string | null>(
     'Drag to rotate • Pinch to zoom • Tap an item to edit'
@@ -22,6 +24,18 @@ export function EditorScreen() {
     const t = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(t);
   }, []);
+
+  // Allow Escape key to reveal UI from full-screen view
+  useEffect(() => {
+    if (!isUiHidden) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUiHidden(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isUiHidden, setUiHidden]);
 
   // Mount Three.js DioramaEngine
   useEffect(() => {
@@ -88,18 +102,20 @@ export function EditorScreen() {
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top Navigation & Controls */}
-      <TopBar
-        onGoHome={handleGoHome}
-        onManualSave={handleManualSave}
-        onSnapPhoto={handleSnapPhoto}
-        onResetView={handleResetView}
-      />
+      {!isUiHidden && (
+        <TopBar
+          onGoHome={handleGoHome}
+          onManualSave={handleManualSave}
+          onSnapPhoto={handleSnapPhoto}
+          onResetView={handleResetView}
+        />
+      )}
 
       {/* Selected Placed Object Floating Action Bar */}
-      <SelectionBar />
+      {!isUiHidden && <SelectionBar />}
 
       {/* Subtle Transient Toast */}
-      {toast && (
+      {!isUiHidden && toast && (
         <div className="pointer-events-none fixed inset-x-0 top-[76px] z-10 flex justify-center px-4">
           <div className="parchment-surface rounded-full px-4 py-1.5 text-xs font-bold text-[#3C4E40]">
             {toast}
@@ -108,7 +124,7 @@ export function EditorScreen() {
       )}
 
       {/* Bottom Storybook Tool Dock */}
-      <ToolDock />
+      {!isUiHidden && <ToolDock />}
     </div>
   );
 }

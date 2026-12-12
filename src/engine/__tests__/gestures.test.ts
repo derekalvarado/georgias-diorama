@@ -127,4 +127,42 @@ describe('GestureController 2-finger object twist vs camera zoom', () => {
 
     controller.dispose();
   });
+
+  it('distinguishes a single tap from orbit drag and 2-finger pan/pinch for full-screen reveal', () => {
+    const dom = createMockElement();
+    const camera = new THREE.PerspectiveCamera(36, 1.5, 0.2, 160);
+    const upClicks: boolean[] = [];
+
+    const controller = new GestureController(dom as unknown as HTMLElement, camera, {
+      onSingleDown: () => 'orbit',
+      onSingleMove: () => {},
+      onSingleUp: (_x, _y, wasClick) => {
+        upClicks.push(wasClick);
+      },
+      onHoverMove: () => {},
+      onCancelTool: () => {},
+    });
+
+    // 1. 1-finger orbit drag -> wasClick should be false (stays full screen)
+    dom.dispatch('pointerdown', { pointerId: 1, clientX: 300, clientY: 300 });
+    dom.dispatch('pointermove', { pointerId: 1, clientX: 380, clientY: 310 });
+    dom.dispatch('pointerup', { pointerId: 1, clientX: 380, clientY: 310 });
+    expect(upClicks).toEqual([false]);
+
+    // 2. 2-finger pan/pinch -> must not fire a tap click at all (stays full screen)
+    dom.dispatch('pointerdown', { pointerId: 2, clientX: 300, clientY: 300 });
+    dom.dispatch('pointerdown', { pointerId: 3, clientX: 380, clientY: 300 });
+    dom.dispatch('pointermove', { pointerId: 2, clientX: 360, clientY: 320 });
+    dom.dispatch('pointermove', { pointerId: 3, clientX: 440, clientY: 320 });
+    dom.dispatch('pointerup', { pointerId: 3, clientX: 440, clientY: 320 });
+    dom.dispatch('pointerup', { pointerId: 2, clientX: 360, clientY: 320 });
+    expect(upClicks).toEqual([false]);
+
+    // 3. Single tap -> wasClick should be true (reveals buttons)
+    dom.dispatch('pointerdown', { pointerId: 4, clientX: 420, clientY: 360 });
+    dom.dispatch('pointerup', { pointerId: 4, clientX: 422, clientY: 361 });
+    expect(upClicks).toEqual([false, true]);
+
+    controller.dispose();
+  });
 });

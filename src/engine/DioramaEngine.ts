@@ -142,7 +142,10 @@ export class DioramaEngine {
       this.syncTerrainIfNeeded(false);
       this.syncPlacedObjects(next.placedObjects, true);
       this.updateSelectionRing();
-      if (next.toolMode !== 'sculpt' && next.toolMode !== 'paint' && next.toolMode !== 'build') {
+      if (
+        next.isUiHidden ||
+        (next.toolMode !== 'sculpt' && next.toolMode !== 'paint' && next.toolMode !== 'build')
+      ) {
         this.brushRing.visible = false;
       }
     });
@@ -343,8 +346,8 @@ export class DioramaEngine {
   }
 
   private updateSelectionRing(): void {
-    const { selectedObjectId } = useDioramaStore.getState();
-    if (!selectedObjectId) {
+    const { selectedObjectId, isUiHidden } = useDioramaStore.getState();
+    if (!selectedObjectId || isUiHidden) {
       this.selectionGizmo.visible = false;
       return;
     }
@@ -429,7 +432,11 @@ export class DioramaEngine {
 
   private updateBrushRingAt(pt: THREE.Vector3 | null): void {
     const state = useDioramaStore.getState();
-    if (!pt || (state.toolMode !== 'sculpt' && state.toolMode !== 'paint' && state.toolMode !== 'build')) {
+    if (
+      state.isUiHidden ||
+      !pt ||
+      (state.toolMode !== 'sculpt' && state.toolMode !== 'paint' && state.toolMode !== 'build')
+    ) {
       this.brushRing.visible = false;
       return;
     }
@@ -496,6 +503,11 @@ export class DioramaEngine {
 
   private handleSingleDown = (clientX: number, clientY: number): 'orbit' | 'tool' => {
     const state = useDioramaStore.getState();
+
+    // In full-screen view, dragging always orbits the diorama and never activates editing tools
+    if (state.isUiHidden) {
+      return 'orbit';
+    }
 
     // Sculpt / Paint modes
     if (state.toolMode === 'sculpt' || state.toolMode === 'paint') {
@@ -610,6 +622,13 @@ export class DioramaEngine {
   private handleSingleUp = (clientX: number, clientY: number, wasClick: boolean): void => {
     const state = useDioramaStore.getState();
 
+    if (state.isUiHidden) {
+      if (wasClick) {
+        state.setUiHidden(false);
+      }
+      return;
+    }
+
     if (this.isSculptingOrPainting) {
       this.isSculptingOrPainting = false;
       return;
@@ -683,6 +702,7 @@ export class DioramaEngine {
 
   private canTwoFingerRotateObject = (): boolean => {
     const state = useDioramaStore.getState();
+    if (state.isUiHidden) return false;
     return Boolean(
       state.selectedObjectId &&
         (state.toolMode === 'view' || state.toolMode === 'light' || state.toolMode === 'build')
