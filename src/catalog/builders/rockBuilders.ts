@@ -283,45 +283,6 @@ export function buildCraggySpires(seed: number): THREE.Group {
   return root;
 }
 
-/** Stacked flat slabs, like a little layered cliff shelf. Warmer sandstone tint. */
-export function buildSlateLedge(seed: number): THREE.Group {
-  const rng = mulberry32(seed + 1401);
-  const root = new THREE.Group();
-  const tint = '#F4E6CF';
-  const slabs: RockPlacement[] = [];
-  let y = 0;
-  const layers = [
-    { r: 0.58, h: 0.32 },
-    { r: 0.46, h: 0.3 },
-    { r: 0.32, h: 0.28 },
-  ];
-  for (let i = 0; i < layers.length; i++) {
-    const L = layers[i];
-    slabs.push({
-      x: (rng() - 0.5) * 0.14 - i * 0.06,
-      z: (rng() - 0.5) * 0.14 - i * 0.04,
-      y,
-      radius: L.r,
-      seed: seed + i * 13,
-      stretch: [1.15, L.h, 0.95],
-      detail: 1,
-      jitter: 0.1,
-      chisel: 5,
-      mossThreshold: i === layers.length - 1 ? 0.6 : 0.8,
-      stoneTint: tint,
-      sink: 0.02,
-      rotY: rng() * 0.6 - 0.3,
-    });
-    y += L.r * L.h * 0.95;
-  }
-  slabs.push({
-    x: 0.58, z: 0.3, radius: 0.15, seed: seed + 71, stretch: [1.2, 0.45, 1], detail: 0,
-    chisel: 2, mossThreshold: 2, stoneTint: tint, rotY: rng() * 6.28,
-  });
-  placeRocks(root, slabs);
-  return root;
-}
-
 /** A spill of small chunky brook stones. Low and flat so they sit nicely in water too. */
 export function buildBrookPebbles(seed: number): THREE.Group {
   const rng = mulberry32(seed + 1501);

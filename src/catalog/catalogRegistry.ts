@@ -24,7 +24,6 @@ import {
   buildBrookPebbles,
   buildCraggySpires,
   buildMossyBoulder,
-  buildSlateLedge,
 } from './builders/rockBuilders';
 import {
   animateBunny,
@@ -163,14 +162,6 @@ export const WOODLAND_CATALOG_PACK: CatalogPack = {
       packId: 'woodland',
       defaultScale: 1.0,
       build: buildCraggySpires,
-    },
-    {
-      id: 'slate_ledge',
-      name: 'Rocky Ledge',
-      category: 'props',
-      packId: 'woodland',
-      defaultScale: 1.0,
-      build: buildSlateLedge,
     },
     {
       id: 'brook_pebbles',

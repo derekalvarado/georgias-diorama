@@ -12,9 +12,35 @@ function enableShadows(group: THREE.Object3D): void {
   });
 }
 
+function makeRockGeometry(radius: number, seed: number, squashY = 0.72): THREE.BufferGeometry {
+  const geo = new THREE.DodecahedronGeometry(radius, 2);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const warp =
+      1 +
+      Math.sin(vx * 3.8 + seed) * 0.11 +
+      Math.cos(vz * 4.2 - seed * 0.7) * 0.1 +
+      Math.sin(vy * 5.0 + seed * 1.3) * 0.07;
+    pos.setXYZ(i, vx * warp, vy * warp * squashY, vz * warp);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function buildSteppingStones(seed: number): THREE.Group {
   const rng = mulberry32(seed + 855);
   const root = new THREE.Group();
+  const stoneTex = getPBRTextures('mossy_stone');
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#DCD9CE',
+    map: stoneTex.map,
+    normalMap: stoneTex.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.72,
+  });
 
   const coords = [
     { x: -0.48, z: -0.14, r: 0.22 },
@@ -25,21 +51,13 @@ export function buildSteppingStones(seed: number): THREE.Group {
 
   for (let i = 0; i < coords.length; i++) {
     const c = coords[i];
-    const stone = makeFacetedRock({
-      radius: c.r,
-      seed: seed + i * 31,
-      stretch: [1.1, 0.42, 1],
-      jitter: 0.1,
-      chisel: 3,
-      mossThreshold: 2,
-      stoneTint: '#F2EEE6',
-      sink: 0.08,
-    });
-    stone.position.set(c.x, 0, c.z);
+    const stone = new THREE.Mesh(makeRockGeometry(c.r, seed + i * 31, 0.34), mat);
+    stone.position.set(c.x, 0.04, c.z);
     stone.rotation.y = rng() * Math.PI * 2;
     root.add(stone);
   }
 
+  enableShadows(root);
   return root;
 }
 
