@@ -847,22 +847,19 @@ registerTextureRecipe('mossy_stone', (size) => {
     [176, 180, 170],
     [210, 210, 196],
   ];
-  const inkCol: RGB = [76, 82, 84];
-
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const w = tileableWorley(u, v, 5, 1871, 0.8);
       const n = tileableFbm(u, v, 8, 3, 1901);
-      const edge = w.f2 - w.f1;
       const facetLight = clamp01(0.55 + (-w.dx - w.dy) * 0.35 + (n - 0.5) * 0.4);
       const t = posterize(facetLight, 4, 0.18);
-      let c = ramp(tones, t);
-      const crack = 1 - smoothstep(0.02, 0.07, edge);
-      c = mixRgb(c, inkCol, crack * 0.7);
+      // No crack lines (ink or carved): faceted rock geometry supplies the edges, the
+      // texture just adds soft painterly patches with gentle relief.
+      const c = ramp(tones, t);
       const idx = y * size + x;
-      setPixel(s, idx, c, t * 0.6 + smoothstep(0.0, 0.2, edge) * 0.4, 0.82 + (1 - t) * 0.12);
+      setPixel(s, idx, c, n * 0.7 + facetLight * 0.3, 0.82 + (1 - t) * 0.12);
     }
   }
   s.ctx.putImageData(s.img, 0, 0);
@@ -878,8 +875,8 @@ registerTextureRecipe('mossy_stone', (size) => {
     paintDab(s, rng() * size, rng() * size, 0.7, 0.7, 0, rgba(rng() > 0.5 ? [232, 230, 220] : [92, 98, 100], 0.45));
   }
 
-  bakeLuminanceIntoHeight(s, 0.4);
-  return finishSurface(s, 2.6);
+  bakeLuminanceIntoHeight(s, 0.12);
+  return finishSurface(s, 1.8);
 });
 
 // 10. FOLIAGE LEAF: pale, near-neutral leaf clumps so each material's tint sets the hue.
