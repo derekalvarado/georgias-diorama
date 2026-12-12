@@ -14,7 +14,7 @@ describe('terrainMath', () => {
 
     applySculptBrush(preset.terrain, 0, 0, 'raise', 1.5, 0.8);
     const raised = sampleTerrainHeight(preset.terrain.heights, 0, 0);
-    expect(raised).toBeGreaterThan(before + 0.05);
+    expect(raised).toBeGreaterThan(before + 0.02);
 
     applySculptBrush(preset.terrain, 0, 0, 'lower', 1.5, 0.8);
     applySculptBrush(preset.terrain, 0, 0, 'lower', 1.5, 0.8);

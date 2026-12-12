@@ -138,27 +138,27 @@ export function applySculptBrush(
       const curr = heights[idx];
 
       if (brush === 'raise') {
-        const next = Math.min(MAX_TERRAIN_HEIGHT, curr + falloff * strength * 0.14);
+        const next = Math.min(MAX_TERRAIN_HEIGHT, curr + falloff * strength * 0.044);
         heights[idx] = next;
         // If lifting riverbed above water, gradually regrow grass/moss
         if (next > waterLevel + 0.05 && paint[idx * 4 + 3] > 30) {
           const base = idx * 4;
           const w: [number, number, number, number] = [
-            paint[base] / 255 + falloff * 0.18,
-            paint[base + 1] / 255 + falloff * 0.08,
+            paint[base] / 255 + falloff * 0.088,
+            paint[base + 1] / 255 + falloff * 0.044,
             paint[base + 2] / 255,
-            Math.max(0, paint[base + 3] / 255 - falloff * 0.28),
+            Math.max(0, paint[base + 3] / 255 - falloff * 0.125),
           ];
           normalizePaintVertex(paint, idx, w);
         }
         changed = true;
       } else if (brush === 'lower') {
-        heights[idx] = Math.max(MIN_TERRAIN_HEIGHT, curr - falloff * strength * 0.14);
+        heights[idx] = Math.max(MIN_TERRAIN_HEIGHT, curr - falloff * strength * 0.044);
         changed = true;
       } else if (brush === 'stream') {
         // Carve a graceful turquoise stream channel & paint river pebbles + mossy banks
         const targetBed = waterLevel - 0.68;
-        const blend = Math.min(1, falloff * strength * 0.42);
+        const blend = Math.min(1, falloff * strength * 0.132);
         if (curr > targetBed) {
           heights[idx] = Math.max(targetBed, curr + (targetBed - curr) * blend);
         }
@@ -171,14 +171,14 @@ export function applySculptBrush(
         ];
         if (u > 0.32) {
           // Riverbed pebbles in the channel
-          const pBlend = Math.min(1, falloff * 0.65);
+          const pBlend = Math.min(1, falloff * 0.25);
           w[0] *= 1 - pBlend;
           w[1] *= 1 - pBlend * 0.6;
           w[2] *= 1 - pBlend;
           w[3] = Math.min(1, w[3] + pBlend);
         } else {
           // Lush damp moss rim along stream banks
-          const mBlend = falloff * 0.4;
+          const mBlend = falloff * 0.175;
           w[1] = Math.min(1, w[1] + mBlend);
           w[0] *= 1 - mBlend * 0.5;
         }
@@ -198,10 +198,10 @@ export function applySculptBrush(
           }
         }
         const avg = sum / count;
-        heights[idx] = curr + (avg - curr) * Math.min(1, falloff * strength * 0.55);
+        heights[idx] = curr + (avg - curr) * Math.min(1, falloff * strength * 0.17);
         changed = true;
       } else if (brush === 'flatten') {
-        heights[idx] = curr + (flattenTarget - curr) * Math.min(1, falloff * strength * 0.45);
+        heights[idx] = curr + (flattenTarget - curr) * Math.min(1, falloff * strength * 0.138);
         changed = true;
       }
     }

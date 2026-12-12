@@ -38,7 +38,9 @@ export function TopBar({ onGoHome, onManualSave, onSnapPhoto, onResetView }: Top
   const undo = useDioramaStore((s) => s.undo);
   const redo = useDioramaStore((s) => s.redo);
   const timeOfDay = useDioramaStore((s) => s.lighting.timeOfDay);
+  const toolMode = useDioramaStore((s) => s.toolMode);
   const setToolMode = useDioramaStore((s) => s.setToolMode);
+  const toggleToolDrawer = useDioramaStore((s) => s.toggleToolDrawer);
 
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(worldName);
@@ -171,7 +173,13 @@ export function TopBar({ onGoHome, onManualSave, onSnapPhoto, onResetView }: Top
 
         <button
           type="button"
-          onClick={() => setToolMode('light')}
+          onClick={() => {
+            if (toolMode === 'light') {
+              toggleToolDrawer();
+            } else {
+              setToolMode('light');
+            }
+          }}
           aria-label="Adjust lighting and time of day"
           className="parchment-surface hidden sm:flex h-12 items-center gap-2 rounded-2xl px-3.5 text-sm font-bold text-[#2B3A2E] transition hover:bg-[#FAF7F0] active:scale-[0.97]"
         >
