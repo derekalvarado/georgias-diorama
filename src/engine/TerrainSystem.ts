@@ -102,8 +102,10 @@ export class TerrainSystem {
     // 3. 4-sided dynamic cutaway earth skirt
     this.skirtGeo = this.createSkirtGeometry();
     const skirtPBR = getPBRTextures(biome.cutawaySkirtRecipe, maxAnisotropy);
-    skirtPBR.map.repeat.set(2, 1);
-    skirtPBR.normalMap.repeat.set(2, 1);
+    // ~2.4 world units per tile so the painted strata keep a square aspect on
+    // the ~2.3 unit tall walls instead of smearing sideways.
+    skirtPBR.map.repeat.set(5, 1);
+    skirtPBR.normalMap.repeat.set(5, 1);
     const skirtMat = new THREE.MeshStandardMaterial({
       map: skirtPBR.map,
       normalMap: skirtPBR.normalMap,

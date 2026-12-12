@@ -22,17 +22,257 @@ export function registerTextureRecipe(id: string, builder: TextureRecipeBuilder)
   textureCache.delete(id);
 }
 
+// ---------------------------------------------------------------------------
+// Painterly toolkit
+//
+// The storybook look comes from three tricks layered on top of the noise:
+//  1. Posterized value bands (a few flat, soft-edged tones instead of smooth
+//     photographic gradients), like gouache laid down in passes.
+//  2. Hand-placed brush marks (dabs, blades, scallops) drawn with Canvas2D and
+//     wrapped across tile edges so everything stays seamless.
+//  3. Warm "ink" outlines around stones, strata and planks, plus a top-left
+//     painted highlight, the way an illustrator would pick out forms.
+// Height is then re-derived partly from the painted luminance, so the Sobel
+// normal relief follows the brushwork instead of fighting it.
+// ---------------------------------------------------------------------------
+
+type RGB = [number, number, number];
+
+interface PaintSurface {
+  size: number;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  img: ImageData;
+  height: Float32Array;
+  roughness: Float32Array;
+}
+
+function createSurface(size: number): PaintSurface {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  return {
+    size,
+    canvas,
+    ctx,
+    img: ctx.createImageData(size, size),
+    height: new Float32Array(size * size),
+    roughness: new Float32Array(size * size),
+  };
+}
+
 function clampByte(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 
-function mixRgb(
-  a: [number, number, number],
-  b: [number, number, number],
-  t: number
-): [number, number, number] {
-  const k = Math.max(0, Math.min(1, t));
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+}
+
+function mixRgb(a: RGB, b: RGB, t: number): RGB {
+  const k = clamp01(t);
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+function scaleRgb(c: RGB, k: number): RGB {
+  return [c[0] * k, c[1] * k, c[2] * k];
+}
+
+/** Soft-stepped quantization: flat painted tones with gently blended edges */
+function posterize(t: number, steps: number, softness = 0.18): number {
+  const s = clamp01(t) * steps;
+  const i = Math.min(steps - 1, Math.floor(s));
+  const f = s - i;
+  return (i + smoothstep(0.5 - softness, 0.5 + softness, f)) / steps;
+}
+
+/** Picks a colour from a ramp of painted tones using a 0..1 value */
+function ramp(colors: RGB[], t: number): RGB {
+  const scaled = clamp01(t) * (colors.length - 1);
+  const i0 = Math.min(colors.length - 2, Math.floor(scaled));
+  return mixRgb(colors[i0], colors[i0 + 1], scaled - i0);
+}
+
+function setPixel(s: PaintSurface, idx: number, c: RGB, h: number, r: number): void {
+  s.height[idx] = h;
+  s.roughness[idx] = r;
+  const d = s.img.data;
+  d[idx * 4] = clampByte(c[0]);
+  d[idx * 4 + 1] = clampByte(c[1]);
+  d[idx * 4 + 2] = clampByte(c[2]);
+  d[idx * 4 + 3] = 255;
+}
+
+function rgba(c: RGB, a: number): string {
+  return `rgba(${clampByte(c[0])}, ${clampByte(c[1])}, ${clampByte(c[2])}, ${a})`;
+}
+
+function jitterRgb(c: RGB, rng: () => number, amount: number): RGB {
+  const k = 1 + (rng() - 0.5) * amount;
+  return scaleRgb(c, k);
+}
+
+/** Runs a draw call at every tile-wrapped copy that could touch the canvas */
+function forEachWrap(
+  size: number,
+  x: number,
+  y: number,
+  reach: number,
+  draw: (px: number, py: number) => void,
+  wrapY = true
+): void {
+  const yOffsets = wrapY ? [-size, 0, size] : [0];
+  for (const oy of yOffsets) {
+    for (let ox = -size; ox <= size; ox += size) {
+      const px = x + ox;
+      const py = y + oy;
+      if (px < -reach || px > size + reach || py < -reach || py > size + reach) continue;
+      draw(px, py);
+    }
+  }
+}
+
+/** A soft rotated elliptical paint dab */
+function paintDab(
+  s: PaintSurface,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  rot: number,
+  fill: string,
+  wrapY = true
+): void {
+  const { ctx } = s;
+  forEachWrap(
+    s.size,
+    x,
+    y,
+    Math.max(rx, ry) + 2,
+    (px, py) => {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    },
+    wrapY
+  );
+}
+
+/** A tapered, slightly bent brush blade (grass, drooping turf, bark flicks) */
+function paintBlade(
+  s: PaintSurface,
+  x: number,
+  y: number,
+  len: number,
+  angle: number,
+  width: number,
+  fill: string,
+  bend: number,
+  wrapY = true
+): void {
+  const { ctx } = s;
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  forEachWrap(
+    s.size,
+    x,
+    y,
+    len + width + 4,
+    (px, py) => {
+      const tx = px + ca * len + bend;
+      const ty = py + sa * len;
+      const nx = -sa * width * 0.5;
+      const ny = ca * width * 0.5;
+      const mx = px + ca * len * 0.55 + bend * 0.6;
+      const my = py + sa * len * 0.55;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(px + nx, py + ny);
+      ctx.quadraticCurveTo(mx + nx * 0.7, my + ny * 0.7, tx, ty);
+      ctx.quadraticCurveTo(mx - nx * 0.7, my - ny * 0.7, px - nx, py - ny);
+      ctx.closePath();
+      ctx.fill();
+    },
+    wrapY
+  );
+}
+
+/** Round storybook pebble: flat body, ink rim, painted top-left highlight */
+function paintPebble(
+  s: PaintSurface,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  rot: number,
+  body: RGB,
+  ink: RGB,
+  wrapY = true
+): void {
+  const { ctx } = s;
+  forEachWrap(
+    s.size,
+    x,
+    y,
+    Math.max(rx, ry) + 4,
+    (px, py) => {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      // Soft contact shadow under the stone
+      ctx.fillStyle = rgba(ink, 0.28);
+      ctx.beginPath();
+      ctx.ellipse(rx * 0.12, ry * 0.22, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Body
+      ctx.fillStyle = rgba(body, 1);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Lower shade pass
+      ctx.fillStyle = rgba(scaleRgb(body, 0.78), 0.7);
+      ctx.beginPath();
+      ctx.ellipse(rx * 0.12, ry * 0.3, rx * 0.82, ry * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Lit cap
+      ctx.fillStyle = rgba(mixRgb(body, [255, 248, 228], 0.42), 0.85);
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.22, -ry * 0.28, rx * 0.52, ry * 0.36, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      // Ink outline
+      ctx.strokeStyle = rgba(ink, 0.75);
+      ctx.lineWidth = Math.max(1, Math.min(rx, ry) * 0.22);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    },
+    wrapY
+  );
+}
+
+/** Blends the painted luminance into the height field so normals follow brushwork */
+function bakeLuminanceIntoHeight(s: PaintSurface, weight: number): void {
+  const data = s.ctx.getImageData(0, 0, s.size, s.size).data;
+  for (let i = 0; i < s.size * s.size; i++) {
+    const lum = (data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11) / 255;
+    s.height[i] = s.height[i] * (1 - weight) + lum * weight;
+  }
+}
+
+function finishSurface(s: PaintSurface, normalStrength: number) {
+  return { albedo: s.canvas, height: s.height, roughness: s.roughness, normalStrength };
 }
 
 function buildRoughnessCanvas(rough: Float32Array, size: number): HTMLCanvasElement {
@@ -52,581 +292,662 @@ function buildRoughnessCanvas(rough: Float32Array, size: number): HTMLCanvasElem
   return canvas;
 }
 
-/** Helper to draw wrapped painterly brush strokes seamlessly across tile boundaries */
-function drawWrappedStroke(
-  size: number,
-  drawFn: (ox: number, oy: number) => void
-): void {
-  for (let oy = -size; oy <= size; oy += size) {
-    for (let ox = -size; ox <= size; ox += size) {
-      drawFn(ox, oy);
-    }
-  }
-}
-
-// 1. MEADOW GRASS: sunlit chartreuse-to-emerald painterly grass dabs & tiny clover highlights
+// 1. MEADOW GRASS: sunlit yellow-green gouache with clumped, tip-lit grass tufts
 registerTextureRecipe('meadow_grass', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const deep: [number, number, number] = [84, 134, 62];
-  const mid: [number, number, number] = [126, 178, 78];
-  const sun: [number, number, number] = [171, 208, 102];
+  const s = createSurface(size);
+  const tones: RGB[] = [
+    [98, 150, 56],
+    [134, 184, 64],
+    [168, 206, 78],
+    [206, 224, 106],
+  ];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const n1 = tileableFbm(u, v, 6, 4, 17);
-      const n2 = tileableFbm(u, v, 24, 3, 91);
-      let c = mixRgb(deep, mid, n1);
-      c = mixRgb(c, sun, Math.max(0, (n1 - 0.52) * 1.9 + (n2 - 0.5) * 0.45));
+      const broad = tileableFbm(u, v, 3, 3, 17);
+      const mid = tileableFbm(u, v, 8, 2, 91);
+      const t = posterize(broad * 0.8 + mid * 0.35 - 0.08, 4, 0.22);
+      const c = ramp(tones, t);
       const idx = y * size + x;
-      height[idx] = n1 * 0.45 + n2 * 0.55;
-      roughness[idx] = 0.82 + n2 * 0.14;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, c, t, 0.84 + mid * 0.12);
     }
   }
-  ctx.putImageData(img, 0, 0);
+  s.ctx.putImageData(s.img, 0, 0);
 
-  // Hand-painted grass blade clusters & clover flecks
   const rng = mulberry32(404);
-  for (let i = 0; i < 650; i++) {
-    const bx = rng() * size;
-    const by = rng() * size;
-    const len = 7 + rng() * 14;
-    const angle = -Math.PI * 0.5 + (rng() - 0.5) * 0.9;
-    const tone = rng();
-    ctx.strokeStyle =
-      tone > 0.72
-        ? 'rgba(196, 224, 118, 0.55)'
-        : tone > 0.35
-          ? 'rgba(116, 169, 71, 0.52)'
-          : 'rgba(66, 112, 54, 0.48)';
-    ctx.lineWidth = 1.6 + rng() * 2.1;
-    ctx.lineCap = 'round';
-    drawWrappedStroke(size, (ox, oy) => {
-      const px = bx + ox;
-      const py = by + oy;
-      if (px < -20 || px > size + 20 || py < -20 || py > size + 20) return;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.quadraticCurveTo(
-        px + Math.cos(angle) * len * 0.5 + 2,
-        py + Math.sin(angle) * len * 0.5,
-        px + Math.cos(angle) * len,
-        py + Math.sin(angle) * len
-      );
-      ctx.stroke();
-    });
+
+  // Broad wet-in-wet patches that break up the tiling
+  for (let i = 0; i < 70; i++) {
+    const tone = rng() > 0.5 ? tones[3] : tones[0];
+    paintDab(s, rng() * size, rng() * size, 12 + rng() * 18, 7 + rng() * 9, rng() * Math.PI, rgba(tone, 0.16));
   }
 
-  // Tiny sunlit wildflowers & clover dots sprinkled in the paint
-  for (let i = 0; i < 65; i++) {
+  // Grass clumps: shadow pool, then blades fanning up from dark to sunlit tips
+  for (let i = 0; i < 230; i++) {
+    const cx = rng() * size;
+    const cy = rng() * size;
+    const spread = 4 + rng() * 5;
+    paintDab(s, cx, cy + 1.5, spread * 1.1, spread * 0.45, 0, rgba([62, 102, 46], 0.32));
+    const blades = 4 + Math.floor(rng() * 4);
+    for (let b = 0; b < blades; b++) {
+      const k = b / (blades - 1);
+      const angle = -Math.PI * 0.5 + (k - 0.5) * 1.3 + (rng() - 0.5) * 0.3;
+      const len = 6 + rng() * 8;
+      const tone = mixRgb(tones[1], tones[3], 0.25 + rng() * 0.75);
+      paintBlade(s, cx + (k - 0.5) * spread, cy, len, angle, 2.2 + rng() * 1.6, rgba(tone, 0.85), (rng() - 0.5) * 3);
+    }
+    // A single bright highlight flick on top
+    if (rng() > 0.4) {
+      paintBlade(s, cx, cy - 2, 4 + rng() * 4, -Math.PI * 0.5 + (rng() - 0.5) * 0.6, 1.6, rgba([222, 232, 146], 0.8), 0);
+    }
+  }
+
+  // Sparse storybook wildflowers: white daisies, butter yellows, lavender, poppy red
+  const flowerTones: RGB[] = [
+    [252, 248, 232],
+    [252, 248, 232],
+    [250, 214, 92],
+    [178, 150, 220],
+    [226, 92, 70],
+  ];
+  for (let i = 0; i < 22; i++) {
     const fx = rng() * size;
     const fy = rng() * size;
-    const r = 1.6 + rng() * 2.2;
-    ctx.fillStyle =
-      rng() > 0.5 ? 'rgba(252, 246, 206, 0.72)' : 'rgba(182, 219, 108, 0.65)';
-    ctx.beginPath();
-    ctx.arc(fx, fy, r, 0, Math.PI * 2);
-    ctx.fill();
+    const petal = flowerTones[Math.floor(rng() * flowerTones.length)];
+    const r = 1.1 + rng() * 0.9;
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      paintDab(s, fx + Math.cos(a) * r, fy + Math.sin(a) * r, r, r * 0.8, a, rgba(petal, 0.95));
+    }
+    paintDab(s, fx, fy, r * 0.7, r * 0.7, 0, rgba([246, 196, 64], 1));
   }
 
-  return { albedo: canvas, height, roughness, normalStrength: 2.2 };
+  bakeLuminanceIntoHeight(s, 0.7);
+  return finishSurface(s, 1.8);
 });
 
-// 2. WOODLAND MOSS: rich velvety moss cushions with soft stippled highlights
+// 2. WOODLAND MOSS: plump velvety cushions, top-lit in three painted tones
 registerTextureRecipe('woodland_moss', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const shadow: [number, number, number] = [44, 83, 49];
-  const velvet: [number, number, number] = [74, 128, 66];
-  const bright: [number, number, number] = [132, 174, 82];
+  const s = createSurface(size);
+  const tones: RGB[] = [
+    [40, 78, 46],
+    [66, 116, 58],
+    [102, 150, 70],
+    [150, 186, 92],
+  ];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const w = tileableWorley(u, v, 9, 211, 0.8);
-      const f = tileableFbm(u, v, 14, 4, 307);
-      const cushion = Math.max(0, 1 - w.f1 * 1.35);
-      let c = mixRgb(shadow, velvet, cushion * 0.75 + f * 0.35);
-      c = mixRgb(c, bright, Math.max(0, cushion * f - 0.25) * 1.45);
+      const big = tileableWorley(u, v, 6, 211, 1.0);
+      const small = tileableWorley(u, v, 13, 233, 1.0);
+      const f = tileableFbm(u, v, 16, 3, 307);
+      const rBig = 0.5 + big.cellId * 0.22;
+      const domeBig = Math.sqrt(clamp01(1 - (big.f1 * big.f1) / (rBig * rBig)));
+      const domeSmall = Math.sqrt(clamp01(1 - (small.f1 * small.f1) / 0.36));
+      const useBig = domeBig >= domeSmall * 0.85;
+      const w = useBig ? big : small;
+      const dome = useBig ? domeBig : domeSmall * 0.85;
+      const light = clamp01(dome * 0.75 + (-w.dx - w.dy) * 0.3 + (f - 0.5) * 0.2);
+      const crevice = 1 - smoothstep(0.04, 0.22, dome);
+      const t = posterize(light, 4, 0.2) * (1 - crevice * 0.6);
       const idx = y * size + x;
-      height[idx] = cushion * 0.7 + f * 0.3;
-      roughness[idx] = 0.88 + (1 - cushion) * 0.1;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, ramp(tones, t), dome * 0.8 + f * 0.2, 0.88 + (1 - dome) * 0.1);
     }
   }
-  ctx.putImageData(img, 0, 0);
+  s.ctx.putImageData(s.img, 0, 0);
 
+  // Stippled velvet: tiny light & dark dots like a dry stencil brush
   const rng = mulberry32(991);
-  for (let i = 0; i < 480; i++) {
-    const px = rng() * size;
-    const py = rng() * size;
-    const r = 2 + rng() * 4.5;
-    ctx.fillStyle =
-      rng() > 0.55 ? 'rgba(138, 181, 86, 0.35)' : 'rgba(38, 74, 42, 0.35)';
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fill();
+  for (let i = 0; i < 700; i++) {
+    const light = rng() > 0.45;
+    paintDab(
+      s,
+      rng() * size,
+      rng() * size,
+      0.8 + rng() * 1.6,
+      0.8 + rng() * 1.4,
+      0,
+      light ? rgba([176, 204, 108], 0.55) : rgba([32, 64, 40], 0.4)
+    );
   }
 
-  return { albedo: canvas, height, roughness, normalStrength: 3.1 };
+  bakeLuminanceIntoHeight(s, 0.45);
+  return finishSurface(s, 2.4);
 });
 
-// 3. COBBLE PATH: warm sandy earth embedded with hand-painted stepping stones
+// 3. COBBLE PATH: warm sandy dirt, dry-brush streaks & a few outlined stepping stones
 registerTextureRecipe('cobble_path', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const dirtDark: [number, number, number] = [148, 114, 79];
-  const dirtWarm: [number, number, number] = [202, 168, 122];
-
-  const stoneTones: Array<[number, number, number]> = [
-    [224, 206, 173],
-    [206, 186, 152],
-    [194, 174, 146],
-    [216, 194, 155],
-    [186, 178, 160],
+  const s = createSurface(size);
+  const dirt: RGB[] = [
+    [168, 128, 88],
+    [196, 158, 110],
+    [218, 184, 136],
+    [232, 204, 158],
+  ];
+  const ink: RGB = [104, 74, 50];
+  const stoneTones: RGB[] = [
+    [214, 200, 174],
+    [196, 186, 166],
+    [222, 208, 180],
+    [184, 178, 166],
   ];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const w = tileableWorley(u, v, 7, 523, 0.72);
-      const grain = tileableFbm(u, v, 16, 4, 613);
-      const edge = w.f2 - w.f1;
-      const isStone = edge > 0.14 && w.cellId > 0.22;
-
-      let c = mixRgb(dirtDark, dirtWarm, grain);
-      let h = grain * 0.28;
-      let r = 0.88;
-
-      if (isStone) {
-        const bevel = Math.min(1, (edge - 0.14) / 0.14);
-        const stoneBase = stoneTones[Math.floor(w.cellId * stoneTones.length) % stoneTones.length];
-        // Subtle painterly top-left sunlit highlight on each stepping stone
-        const highlight = Math.max(-0.15, Math.min(0.22, (-w.dx - w.dy) * 0.28));
-        const litStone: [number, number, number] = [
-          stoneBase[0] * (1 + highlight) + (grain - 0.5) * 18,
-          stoneBase[1] * (1 + highlight) + (grain - 0.5) * 16,
-          stoneBase[2] * (1 + highlight) + (grain - 0.5) * 14,
-        ];
-        c = mixRgb(dirtDark, litStone, bevel);
-        h = 0.32 + Math.sqrt(bevel) * 0.62 + (grain - 0.5) * 0.06;
-        r = 0.72 + (1 - bevel) * 0.16;
-      }
-
+      const broad = tileableFbm(u, v, 3, 3, 613);
+      const fine = tileableFbm(u, v, 20, 2, 641);
+      const t = posterize(broad * 0.85 + fine * 0.3 - 0.05, 4, 0.24);
       const idx = y * size + x;
-      height[idx] = h;
-      roughness[idx] = r;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, ramp(dirt, t), t * 0.4, 0.9);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return { albedo: canvas, height, roughness, normalStrength: 4.0 };
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(523);
+  // Dry-brush streaks: long pale and shadowy swipes
+  for (let i = 0; i < 90; i++) {
+    const tone = rng() > 0.55 ? dirt[3] : dirt[0];
+    paintDab(s, rng() * size, rng() * size, 10 + rng() * 16, 1.6 + rng() * 2.2, (rng() - 0.5) * 0.5, rgba(tone, 0.32));
+  }
+  // Gravel specks
+  for (let i = 0; i < 160; i++) {
+    const r = 0.8 + rng() * 1.4;
+    paintDab(s, rng() * size, rng() * size, r, r * 0.8, rng(), rgba(rng() > 0.5 ? [150, 118, 86] : [238, 222, 190], 0.7));
+  }
+  // Stepping stones, spaced on a jittered grid so they never pile up
+  const grid = 4;
+  for (let gy = 0; gy < grid; gy++) {
+    for (let gx = 0; gx < grid; gx++) {
+      if (rng() < 0.5) continue;
+      const cx = ((gx + 0.5 + (rng() - 0.5) * 0.5) / grid) * size;
+      const cy = ((gy + 0.5 + (rng() - 0.5) * 0.5) / grid) * size;
+      const rx = size * (0.06 + rng() * 0.04);
+      const ry = rx * (0.62 + rng() * 0.25);
+      const tone = jitterRgb(stoneTones[Math.floor(rng() * stoneTones.length)], rng, 0.08);
+      paintPebble(s, cx, cy, rx, ry, (rng() - 0.5) * 0.8, tone, ink);
+      // Smaller companion pebbles
+      for (let k = 0; k < 2; k++) {
+        if (rng() < 0.5) continue;
+        const a = rng() * Math.PI * 2;
+        const pr = rx * (0.25 + rng() * 0.2);
+        paintPebble(
+          s,
+          cx + Math.cos(a) * rx * 1.5,
+          cy + Math.sin(a) * ry * 1.6,
+          pr,
+          pr * 0.75,
+          rng(),
+          jitterRgb(stoneTones[1], rng, 0.1),
+          ink
+        );
+      }
+    }
+  }
+
+  bakeLuminanceIntoHeight(s, 0.85);
+  return finishSurface(s, 2.6);
 });
 
-// 4. RIVER PEBBLES: smooth multi-toned stream stones for carved turquoise channels
+// 4. RIVER PEBBLES: rounded, outlined stream stones in cool slate & warm sand
 registerTextureRecipe('river_pebbles', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const sand: [number, number, number] = [118, 128, 118];
-  const palettes: Array<[number, number, number]> = [
-    [136, 152, 154],
-    [164, 152, 128],
-    [188, 184, 166],
-    [104, 119, 122],
-    [154, 134, 108],
-    [126, 146, 138],
+  const s = createSurface(size);
+  const bed: RGB[] = [
+    [96, 112, 104],
+    [118, 132, 120],
+    [138, 148, 132],
+  ];
+  const ink: RGB = [60, 74, 74];
+  const palettes: RGB[] = [
+    [150, 166, 166],
+    [176, 164, 138],
+    [198, 194, 176],
+    [122, 140, 142],
+    [166, 146, 118],
+    [140, 160, 150],
   ];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const wBig = tileableWorley(u, v, 10, 709, 0.8);
-      const wSmall = tileableWorley(u, v, 20, 811, 0.82);
-      const n = tileableFbm(u, v, 12, 3, 907);
-
-      const eBig = wBig.f2 - wBig.f1;
-      const eSmall = wSmall.f2 - wSmall.f1;
-
-      let c = mixRgb(sand, [148, 156, 142], n);
-      let h = 0.18 + n * 0.12;
-      let r = 0.55;
-
-      if (eBig > 0.08) {
-        const dome = Math.min(1, (eBig - 0.08) / 0.2);
-        const col = palettes[Math.floor(wBig.cellId * palettes.length) % palettes.length];
-        const shade = 0.86 + dome * 0.22;
-        c = mixRgb(sand, [col[0] * shade, col[1] * shade, col[2] * shade], Math.min(1, dome * 1.4));
-        h = 0.25 + Math.sqrt(dome) * 0.72;
-        r = 0.35 + (1 - dome) * 0.25;
-      } else if (eSmall > 0.1) {
-        const dome = Math.min(1, (eSmall - 0.1) / 0.18);
-        const col = palettes[Math.floor(wSmall.cellId * palettes.length) % palettes.length];
-        c = mixRgb(sand, col, dome);
-        h = 0.22 + dome * 0.4;
-        r = 0.42;
-      }
-
+      const n = tileableFbm(u, v, 6, 3, 907);
+      const t = posterize(n, 3, 0.25);
       const idx = y * size + x;
-      height[idx] = h;
-      roughness[idx] = r;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, ramp(bed, t), 0.15 + n * 0.1, 0.6);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return { albedo: canvas, height, roughness, normalStrength: 3.8 };
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(709);
+  // Big stones on a jittered grid, small fill stones scattered between
+  const grid = 6;
+  for (let gy = 0; gy < grid; gy++) {
+    for (let gx = 0; gx < grid; gx++) {
+      const cx = ((gx + 0.5 + (rng() - 0.5) * 0.6) / grid) * size;
+      const cy = ((gy + 0.5 + (rng() - 0.5) * 0.6) / grid) * size;
+      const rx = (size / grid) * (0.3 + rng() * 0.14);
+      const ry = rx * (0.65 + rng() * 0.3);
+      paintPebble(s, cx, cy, rx, ry, rng() * Math.PI, jitterRgb(palettes[Math.floor(rng() * palettes.length)], rng, 0.1), ink);
+    }
+  }
+  for (let i = 0; i < 70; i++) {
+    const r = 2 + rng() * 3;
+    paintPebble(s, rng() * size, rng() * size, r, r * (0.7 + rng() * 0.3), rng() * Math.PI, jitterRgb(palettes[Math.floor(rng() * palettes.length)], rng, 0.12), ink);
+  }
+
+  bakeLuminanceIntoHeight(s, 0.9);
+  for (let i = 0; i < size * size; i++) s.roughness[i] = 0.62 - s.height[i] * 0.3;
+  return finishSurface(s, 2.8);
 });
 
-// 5. CLIFF EARTH: warm painterly terracotta & stone for steep sculpted slopes
+/** Shared painted strata used by both the slope and the cutaway skirt */
+function strataColor(
+  bands: RGB[],
+  pos: number,
+  detail: number,
+  streak: number
+): { color: RGB; ink: number; lip: number; band: number } {
+  const scaled = pos * bands.length;
+  const band = Math.floor(scaled);
+  const frac = scaled - band;
+  const base = bands[((band % bands.length) + bands.length) % bands.length];
+  // Ink line along the top of each band, then a sunlit lip just under it
+  const ink = 1 - smoothstep(0.0, 0.035, frac);
+  const lip = smoothstep(0.03, 0.06, frac) * (1 - smoothstep(0.08, 0.16, frac));
+  const shade = 0.92 + posterize(detail, 3, 0.25) * 0.12 + (streak - 0.5) * 0.1;
+  let color = scaleRgb(base, shade);
+  // Lower part of each band falls into a soft painted shadow
+  color = mixRgb(color, scaleRgb(color, 0.86), smoothstep(0.6, 1.0, frac));
+  return { color, ink, lip, band };
+}
+
+// 5. CLIFF EARTH: tileable painted strata for steep sculpted slopes
 registerTextureRecipe('cliff_earth', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const umber: [number, number, number] = [112, 74, 52];
-  const sienna: [number, number, number] = [166, 114, 76];
-  const ochre: [number, number, number] = [196, 152, 108];
+  const s = createSurface(size);
+  const bands: RGB[] = [
+    [168, 110, 70],
+    [196, 146, 96],
+    [150, 96, 62],
+    [184, 128, 84],
+  ];
+  const inkCol: RGB = [86, 52, 34];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const strata = tileableFbm(u * 0.5, v * 2.0, 6, 4, 1013);
-      const detail = tileableFbm(u, v, 18, 3, 1091);
-      const band = Math.sin((v * 5.0 + strata * 1.4) * Math.PI * 2) * 0.5 + 0.5;
-      let c = mixRgb(umber, sienna, band);
-      c = mixRgb(c, ochre, Math.max(0, detail - 0.48) * 1.2);
+      const wave = (tileableFbm(u, v, 3, 3, 1013) - 0.5) * 0.22;
+      const detail = tileableFbm(u, v, 10, 3, 1091);
+      const streak = tileableFbm(u, v * 4, 4, 2, 1117);
+      const pos = (((v + wave) % 1) + 1) % 1;
+      const st = strataColor(bands, pos, detail, streak);
+      let c = mixRgb(st.color, [232, 196, 146], st.lip * 0.45);
+      c = mixRgb(c, inkCol, st.ink * 0.85);
       const idx = y * size + x;
-      height[idx] = band * 0.55 + detail * 0.45;
-      roughness[idx] = 0.88 + detail * 0.1;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, c, 0.5 + st.lip * 0.3 - st.ink * 0.4 + detail * 0.2, 0.9);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return { albedo: canvas, height, roughness, normalStrength: 3.4 };
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(1031);
+  for (let i = 0; i < 14; i++) {
+    const r = 2.5 + rng() * 4.5;
+    paintPebble(s, rng() * size, rng() * size, r, r * (0.7 + rng() * 0.25), rng() * Math.PI, jitterRgb([176, 166, 146], rng, 0.15), inkCol);
+  }
+
+  bakeLuminanceIntoHeight(s, 0.4);
+  return finishSurface(s, 2.6);
 });
 
-// 6. EARTH CUTAWAY: iconic layered terracotta soil, embedded stones, dangling roots & golden motes!
+// 6. EARTH CUTAWAY: layered storybook soil with grassy overhang, outlined pebbles,
+// dangling roots & warm glowing motes. Tiles horizontally; v=0 is the grass rim.
 registerTextureRecipe('earth_cutaway', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
+  const s = createSurface(size);
+  const bands: RGB[] = [
+    [138, 90, 56],
+    [190, 128, 80],
+    [214, 164, 108],
+    [158, 102, 66],
+  ];
+  const inkCol: RGB = [78, 46, 28];
 
-  const layerColors: Array<[number, number, number]> = [
-    [118, 78, 50],   // Top dark loam right under grass
-    [168, 116, 76],  // Warm terracotta band
-    [206, 162, 114], // Sandy ochre clay
-    [144, 92, 60],   // Rich sienna
-    [102, 64, 44],   // Deep umber base
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const wave = (tileableFbm(u, v * 0.5, 2, 3, 1201) - 0.5) * 0.2;
+      const detail = tileableFbm(u, v, 12, 3, 1277);
+      const streak = tileableFbm(u, v * 4, 3, 2, 1291);
+      const pos = clamp01(v * 0.98 + wave + 0.01);
+      const st = strataColor(bands, pos, detail, streak);
+      let c = st.color;
+      if (st.band > 0) {
+        c = mixRgb(c, [236, 196, 140], st.lip * 0.35);
+        c = mixRgb(c, inkCol, st.ink * 0.8);
+      }
+      const idx = y * size + x;
+      setPixel(s, idx, c, 0.5 + st.lip * 0.25 - st.ink * 0.35 + detail * 0.2, 0.9);
+    }
+  }
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(1453);
+
+  // Embedded storybook pebbles, mostly in the lower clay bands
+  for (let i = 0; i < 18; i++) {
+    const r = 4 + rng() * 7;
+    const py = size * (0.24 + rng() * 0.7);
+    const tone = rng() > 0.5 ? ([204, 192, 168] as RGB) : ([162, 150, 132] as RGB);
+    paintPebble(s, rng() * size, py, r, r * (0.68 + rng() * 0.25), (rng() - 0.5) * 0.6, jitterRgb(tone, rng, 0.12), inkCol, false);
+  }
+
+  // Dangling roots: dark core stroke with a thin lit edge, a branch or two each
+  const drawRoot = (x0: number, y0: number, len: number, width: number, depth: number) => {
+    const midX = x0 + (rng() - 0.5) * len * 0.35;
+    const endX = midX + (rng() - 0.5) * len * 0.4;
+    const endY = y0 + len;
+    forEachWrap(
+      size,
+      x0,
+      y0,
+      len + 8,
+      (px, py) => {
+        const dx = px - x0;
+        const dy = py - y0;
+        for (const pass of [0, 1]) {
+          s.ctx.strokeStyle = pass === 0 ? rgba([88, 52, 32], 0.9) : rgba([168, 118, 78], 0.55);
+          s.ctx.lineWidth = pass === 0 ? width : Math.max(0.8, width * 0.35);
+          s.ctx.lineCap = 'round';
+          const off = pass === 0 ? 0 : -width * 0.25;
+          s.ctx.beginPath();
+          s.ctx.moveTo(x0 + dx + off, y0 + dy);
+          s.ctx.bezierCurveTo(x0 + dx + off, y0 + dy + len * 0.35, midX + dx + off, y0 + dy + len * 0.65, endX + dx + off, endY + dy);
+          s.ctx.stroke();
+        }
+      },
+      false
+    );
+    if (depth > 0) {
+      const branches = 1 + Math.floor(rng() * 2);
+      for (let b = 0; b < branches; b++) {
+        const t = 0.35 + rng() * 0.4;
+        const bx = x0 + (midX - x0) * t * 1.6;
+        drawRoot(bx, y0 + len * t, len * (0.35 + rng() * 0.2), width * 0.55, depth - 1);
+      }
+    }
+  };
+  for (let i = 0; i < 3; i++) {
+    drawRoot(((i + rng() * 0.6) / 3) * size, size * 0.06, size * (0.2 + rng() * 0.25), 3 + rng() * 2, 2);
+  }
+
+  // Warm glowing mineral motes
+  for (let i = 0; i < 12; i++) {
+    const gx = rng() * size;
+    const gy = size * (0.3 + rng() * 0.65);
+    const r = 1.4 + rng() * 1.8;
+    forEachWrap(
+      size,
+      gx,
+      gy,
+      r * 3,
+      (px, py) => {
+        const rad = s.ctx.createRadialGradient(px, py, 0.3, px, py, r * 2.6);
+        rad.addColorStop(0, 'rgba(255, 236, 170, 0.95)');
+        rad.addColorStop(0.35, 'rgba(255, 210, 120, 0.55)');
+        rad.addColorStop(1, 'rgba(255, 190, 100, 0)');
+        s.ctx.fillStyle = rad;
+        s.ctx.beginPath();
+        s.ctx.arc(px, py, r * 2.6, 0, Math.PI * 2);
+        s.ctx.fill();
+      },
+      false
+    );
+  }
+
+  // Grassy overhang along the rim: dark soil shadow, then drooping turf blades
+  const shadow = s.ctx.createLinearGradient(0, 0, 0, size * 0.16);
+  shadow.addColorStop(0, 'rgba(62, 38, 22, 0.75)');
+  shadow.addColorStop(1, 'rgba(62, 38, 22, 0)');
+  s.ctx.fillStyle = shadow;
+  s.ctx.fillRect(0, 0, size, size * 0.16);
+
+  s.ctx.fillStyle = rgba([96, 140, 58], 1);
+  s.ctx.fillRect(0, 0, size, size * 0.04);
+  for (let i = 0; i < 110; i++) {
+    const bx = rng() * size;
+    const len = size * (0.05 + rng() * 0.09);
+    const tone = mixRgb([86, 130, 54], [178, 206, 98], rng());
+    paintBlade(s, bx, 0, len, Math.PI * 0.5 + (rng() - 0.5) * 0.5, 3 + rng() * 3, rgba(tone, 0.95), (rng() - 0.5) * 4, false);
+  }
+  for (let i = 0; i < 26; i++) {
+    paintDab(s, rng() * size, size * (0.02 + rng() * 0.03), 6 + rng() * 7, 3 + rng() * 2.5, 0, rgba(mixRgb([120, 166, 70], [196, 218, 112], rng()), 0.95), false);
+  }
+
+  bakeLuminanceIntoHeight(s, 0.45);
+  return finishSurface(s, 2.6);
+});
+
+// 7. WOOD BARK: warm vertical ridges, inked furrows & sunlit flicks
+registerTextureRecipe('wood_bark', (size) => {
+  const s = createSurface(size);
+  const tones: RGB[] = [
+    [120, 82, 56],
+    [158, 112, 76],
+    [188, 142, 100],
+    [212, 172, 126],
   ];
 
   for (let y = 0; y < size; y++) {
-    const v = y / size; // 0 = top rim, 1 = bottom
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      const wave = (tileableFbm(u, v * 0.5, 4, 3, 1201) - 0.5) * 0.16;
-      const detail = tileableFbm(u, v, 16, 4, 1277);
-      const pos = Math.max(0, Math.min(0.999, v + wave));
-      const scaled = pos * (layerColors.length - 1);
-      const i0 = Math.floor(scaled);
-      const i1 = Math.min(layerColors.length - 1, i0 + 1);
-      const frac = scaled - i0;
-      const smoothFrac = frac * frac * (3 - 2 * frac);
-
-      let c = mixRgb(layerColors[i0], layerColors[i1], smoothFrac);
-      // Painterly brush variation
-      c = [
-        c[0] + (detail - 0.5) * 24,
-        c[1] + (detail - 0.5) * 18,
-        c[2] + (detail - 0.5) * 14,
-      ];
-
-      // Embedded rounded pebbles in cutaway strata
-      const w = tileableWorley(u, v, 8, 1321, 0.8);
-      let h = 0.4 + detail * 0.3;
-      if (w.f1 < 0.2 && w.cellId > 0.62 && v > 0.14 && v < 0.92) {
-        const dome = 1 - w.f1 / 0.2;
-        const stoneCol: [number, number, number] =
-          w.cellId > 0.8 ? [184, 174, 152] : [132, 122, 108];
-        c = mixRgb(c, stoneCol, Math.min(1, dome * 1.6));
-        h = 0.6 + dome * 0.4;
-      }
-
-      const idx = y * size + x;
-      height[idx] = h;
-      roughness[idx] = 0.88;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  // Hand-painted overhanging mossy turf shadow right along top seam
-  const grad = ctx.createLinearGradient(0, 0, 0, size * 0.12);
-  grad.addColorStop(0, 'rgba(64, 96, 46, 0.85)');
-  grad.addColorStop(0.55, 'rgba(72, 46, 28, 0.45)');
-  grad.addColorStop(1, 'rgba(72, 46, 28, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size * 0.12);
-
-  // Dangling storybook tree roots near the top edge
-  const rng = mulberry32(1453);
-  for (let i = 0; i < 18; i++) {
-    const rx = rng() * size;
-    const len = size * (0.14 + rng() * 0.22);
-    ctx.strokeStyle = 'rgba(92, 54, 32, 0.82)';
-    ctx.lineWidth = 3.2 + rng() * 2.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(rx, 0);
-    const midX = rx + (rng() - 0.5) * 28;
-    const endX = midX + (rng() - 0.5) * 34;
-    ctx.bezierCurveTo(rx, len * 0.35, midX, len * 0.68, endX, len);
-    ctx.stroke();
-
-    // Small root branch
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(midX, len * 0.58);
-    ctx.lineTo(midX + (rng() > 0.5 ? 16 : -16), len * 0.82);
-    ctx.stroke();
-  }
-
-  // Subtle warm glowing mineral flecks as seen in Georgia's concept art
-  for (let i = 0; i < 24; i++) {
-    const gx = rng() * size;
-    const gy = size * (0.2 + rng() * 0.72);
-    const r = 2 + rng() * 3.5;
-    const rad = ctx.createRadialGradient(gx, gy, 0.5, gx, gy, r * 2.2);
-    rad.addColorStop(0, 'rgba(255, 224, 152, 0.85)');
-    rad.addColorStop(1, 'rgba(255, 198, 108, 0)');
-    ctx.fillStyle = rad;
-    ctx.beginPath();
-    ctx.arc(gx, gy, r * 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  return { albedo: canvas, height, roughness, normalStrength: 3.6 };
-});
-
-// 7. WOOD BARK: warm chestnut tree bark with vertical painterly ridges
-registerTextureRecipe('wood_bark', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const dark: [number, number, number] = [88, 56, 36];
-  const warm: [number, number, number] = [142, 95, 62];
-  const hi: [number, number, number] = [174, 126, 86];
-
-  for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const ridge = tileableFbm(u * 3.0, v * 0.6, 6, 4, 1601);
-      const fine = tileableFbm(u * 2.0, v, 16, 3, 1657);
-      let c = mixRgb(dark, warm, ridge);
-      c = mixRgb(c, hi, Math.max(0, ridge - 0.62) * 1.8);
+      // u*6 with period 2 = tall vertical plates that still tile seamlessly
+      const ridge = tileableFbm(u * 6, v, 2, 3, 1601);
+      const fine = tileableFbm(u * 4, v, 6, 2, 1657);
+      const t = posterize(ridge * 0.85 + fine * 0.25 - 0.05, 4, 0.2);
       const idx = y * size + x;
-      height[idx] = ridge * 0.75 + fine * 0.25;
-      roughness[idx] = 0.86 + (1 - ridge) * 0.1;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, ramp(tones, t), t, 0.88);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return { albedo: canvas, height, roughness, normalStrength: 4.2 };
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(1609);
+  // Furrows: long wavy dark lines with a light edge beside them
+  for (let i = 0; i < 16; i++) {
+    const x0 = rng() * size;
+    const wobble = 2 + rng() * 4;
+    const phase = rng() * Math.PI * 2;
+    const furrowWidth = 1.6 + rng() * 1.2;
+    forEachWrap(size, x0, 0, wobble + 4, (px) => {
+      for (const pass of [0, 1]) {
+        s.ctx.strokeStyle = pass === 0 ? rgba([78, 50, 32], 0.8) : rgba([224, 186, 140], 0.45);
+        s.ctx.lineWidth = pass === 0 ? furrowWidth : 1;
+        s.ctx.beginPath();
+        for (let yy = 0; yy <= size; yy += 8) {
+          const xx = px + (pass === 0 ? 0 : 2) + Math.sin((yy / size) * Math.PI * 4 + phase) * wobble;
+          if (yy === 0) s.ctx.moveTo(xx, yy);
+          else s.ctx.lineTo(xx, yy);
+        }
+        s.ctx.stroke();
+      }
+    }, false);
+  }
+  // Short sunlit flicks
+  for (let i = 0; i < 60; i++) {
+    paintBlade(s, rng() * size, rng() * size, 6 + rng() * 10, Math.PI * 0.5 + (rng() - 0.5) * 0.2, 1.6 + rng(), rgba(tones[3], 0.45), 0);
+  }
+
+  bakeLuminanceIntoHeight(s, 0.6);
+  return finishSurface(s, 2.8);
 });
 
-// 8. TIMBER PLANKS: cozy storybook honey-walnut wood planks for bridges & props
+// 8. TIMBER PLANKS: honey planks with inked seams, grain lines, lit edges & nails
 registerTextureRecipe('timber_planks', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const dark: [number, number, number] = [124, 82, 48];
-  const honey: [number, number, number] = [184, 134, 84];
-  const light: [number, number, number] = [212, 166, 112];
-
+  const s = createSurface(size);
   const plankCount = 6;
+  const plankTones: RGB[] = [
+    [190, 138, 88],
+    [204, 154, 100],
+    [178, 126, 80],
+    [214, 166, 112],
+    [196, 146, 94],
+    [184, 132, 84],
+  ];
+  const ink: RGB = [92, 58, 34];
+
   for (let y = 0; y < size; y++) {
     const v = y / size;
     const plankF = (v * plankCount) % 1;
     const plankIdx = Math.floor(v * plankCount);
-    const seam = plankF < 0.045 || plankF > 0.955 ? 0 : 1;
+    const base = plankTones[plankIdx % plankTones.length];
+    const seam = 1 - smoothstep(0.0, 0.06, Math.min(plankF, 1 - plankF));
+    const topLit = smoothstep(0.04, 0.1, plankF) * (1 - smoothstep(0.12, 0.22, plankF));
+    const bottomShade = smoothstep(0.7, 0.95, plankF);
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const grain = tileableFbm(u * 0.8, v * 4.0, 8, 4, 1733 + plankIdx * 19);
-      const plankTint = ((plankIdx * 37) % 10) / 10 - 0.5;
-      let c = mixRgb(dark, honey, 0.35 + grain * 0.65 + plankTint * 0.15);
-      c = mixRgb(c, light, Math.max(0, grain - 0.65) * 1.4);
-      if (seam === 0) {
-        c = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55];
-      }
+      const grain = tileableFbm(u, v * plankCount, 4, 3, 1733 + plankIdx * 19);
+      let c = scaleRgb(base, 0.9 + posterize(grain, 3, 0.25) * 0.18);
+      c = mixRgb(c, [240, 206, 156], topLit * 0.4);
+      c = mixRgb(c, scaleRgb(c, 0.8), bottomShade * 0.6);
+      c = mixRgb(c, ink, seam * 0.9);
       const idx = y * size + x;
-      height[idx] = seam ? 0.6 + grain * 0.35 : 0.1;
-      roughness[idx] = 0.74 + (1 - grain) * 0.16;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, c, 0.65 + grain * 0.2 + topLit * 0.1 - seam * 0.6, 0.78 + (1 - grain) * 0.12);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return { albedo: canvas, height, roughness, normalStrength: 3.0 };
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(1747);
+  const plankH = size / plankCount;
+  for (let p = 0; p < plankCount; p++) {
+    const y0 = p * plankH;
+    // Grain lines
+    for (let g = 0; g < 4; g++) {
+      const gy = y0 + plankH * (0.25 + rng() * 0.55);
+      const amp = 0.8 + rng() * 1.6;
+      const phase = rng() * Math.PI * 2;
+      s.ctx.strokeStyle = rgba([128, 84, 50], 0.4);
+      s.ctx.lineWidth = 0.9;
+      s.ctx.beginPath();
+      for (let xx = 0; xx <= size; xx += 8) {
+        const yy = gy + Math.sin((xx / size) * Math.PI * 2 * 3 + phase) * amp;
+        if (xx === 0) s.ctx.moveTo(xx, yy);
+        else s.ctx.lineTo(xx, yy);
+      }
+      s.ctx.stroke();
+    }
+    // A butt joint with nails on either side
+    const jx = rng() * size;
+    s.ctx.fillStyle = rgba(ink, 0.85);
+    forEachWrap(size, jx, y0, 6, (px) => s.ctx.fillRect(px - 1, y0 + 2, 2, plankH - 4), false);
+    for (const side of [-6, 6]) {
+      paintDab(s, jx + side, y0 + plankH * 0.5, 1.6, 1.6, 0, rgba([70, 62, 56], 0.9), false);
+      paintDab(s, jx + side - 0.5, y0 + plankH * 0.5 - 0.5, 0.6, 0.6, 0, rgba([210, 200, 186], 0.8), false);
+    }
+    // Knot
+    if (rng() > 0.5) {
+      const kx = rng() * size;
+      const ky = y0 + plankH * (0.35 + rng() * 0.3);
+      paintDab(s, kx, ky, 4 + rng() * 2, 2 + rng(), 0, rgba([120, 78, 46], 0.7), false);
+      paintDab(s, kx, ky, 1.6, 1, 0, rgba(ink, 0.8), false);
+    }
+  }
+
+  bakeLuminanceIntoHeight(s, 0.3);
+  return finishSurface(s, 2.4);
 });
 
-// 9. MOSSY STONE: weathered painted granite boulders
+// 9. MOSSY STONE: soft grey-blue faceted granite with lit tops & moss freckles
 registerTextureRecipe('mossy_stone', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
-
-  const deep: [number, number, number] = [110, 118, 114];
-  const warmStone: [number, number, number] = [166, 170, 158];
-  const highlight: [number, number, number] = [204, 206, 194];
+  const s = createSurface(size);
+  const tones: RGB[] = [
+    [112, 120, 122],
+    [146, 152, 148],
+    [176, 180, 170],
+    [210, 210, 196],
+  ];
+  const inkCol: RGB = [76, 82, 84];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const w = tileableWorley(u, v, 6, 1871, 0.75);
-      const n = tileableFbm(u, v, 12, 4, 1901);
-      const facet = Math.min(1, (w.f2 - w.f1) * 1.8);
-      let c = mixRgb(deep, warmStone, facet * 0.6 + n * 0.45);
-      c = mixRgb(c, highlight, Math.max(0, n - 0.62) * 1.6);
+      const w = tileableWorley(u, v, 5, 1871, 0.8);
+      const n = tileableFbm(u, v, 8, 3, 1901);
+      const edge = w.f2 - w.f1;
+      const facetLight = clamp01(0.55 + (-w.dx - w.dy) * 0.35 + (n - 0.5) * 0.4);
+      const t = posterize(facetLight, 4, 0.18);
+      let c = ramp(tones, t);
+      const crack = 1 - smoothstep(0.02, 0.07, edge);
+      c = mixRgb(c, inkCol, crack * 0.7);
       const idx = y * size + x;
-      height[idx] = facet * 0.55 + n * 0.45;
-      roughness[idx] = 0.82 + (1 - facet) * 0.14;
-      img.data[idx * 4] = clampByte(c[0]);
-      img.data[idx * 4 + 1] = clampByte(c[1]);
-      img.data[idx * 4 + 2] = clampByte(c[2]);
-      img.data[idx * 4 + 3] = 255;
+      setPixel(s, idx, c, t * 0.6 + smoothstep(0.0, 0.2, edge) * 0.4, 0.82 + (1 - t) * 0.12);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return { albedo: canvas, height, roughness, normalStrength: 3.5 };
+  s.ctx.putImageData(s.img, 0, 0);
+
+  const rng = mulberry32(1913);
+  // Moss freckles & lichen spots
+  for (let i = 0; i < 40; i++) {
+    const tone = rng() > 0.3 ? mixRgb([92, 140, 66], [150, 186, 90], rng()) : ([214, 204, 150] as RGB);
+    const r = 1.5 + rng() * 3.5;
+    paintDab(s, rng() * size, rng() * size, r, r * 0.8, rng() * Math.PI, rgba(tone, 0.55));
+  }
+  for (let i = 0; i < 180; i++) {
+    paintDab(s, rng() * size, rng() * size, 0.7, 0.7, 0, rgba(rng() > 0.5 ? [232, 230, 220] : [92, 98, 100], 0.45));
+  }
+
+  bakeLuminanceIntoHeight(s, 0.4);
+  return finishSurface(s, 2.6);
 });
 
-// 10. FOLIAGE LEAF: painterly leaf cluster texture for trees & bushes
+// 10. FOLIAGE LEAF: pale, near-neutral leaf clumps so each material's tint sets the hue.
+// Each clump is a shadow scallop, a mid-tone rosette and a top-left sunlit cap.
 registerTextureRecipe('foliage_leaf', (size) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#5D9447';
-  ctx.fillRect(0, 0, size, size);
-
-  const height = new Float32Array(size * size);
-  const roughness = new Float32Array(size * size);
+  const s = createSurface(size);
   for (let y = 0; y < size; y++) {
+    const v = y / size;
     for (let x = 0; x < size; x++) {
-      const n = tileableFbm(x / size, y / size, 12, 3, 2029);
-      height[y * size + x] = n;
-      roughness[y * size + x] = 0.78 + n * 0.14;
+      const u = x / size;
+      const n = tileableFbm(u, v, 4, 3, 2029);
+      const t = posterize(n, 3, 0.25);
+      const idx = y * size + x;
+      setPixel(s, idx, mixRgb([150, 168, 128], [196, 210, 166], t), 0.3 + t * 0.2, 0.8 + n * 0.12);
     }
   }
+  s.ctx.putImageData(s.img, 0, 0);
 
   const rng = mulberry32(2111);
-  const leafPalette = [
-    '#3F733B',
-    '#4E8842',
-    '#6BA349',
-    '#89BC56',
-    '#A8CE66',
-  ];
-
-  for (let i = 0; i < 420; i++) {
-    const lx = rng() * size;
-    const ly = rng() * size;
-    const rx = 8 + rng() * 14;
-    const ry = 6 + rng() * 10;
-    const rot = rng() * Math.PI * 2;
-    const color = leafPalette[Math.floor(rng() * leafPalette.length)];
-    drawWrappedStroke(size, (ox, oy) => {
-      const px = lx + ox;
-      const py = ly + oy;
-      if (px < -24 || px > size + 24 || py < -24 || py > size + 24) return;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(rot);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
+  const clumps = 64;
+  for (let i = 0; i < clumps; i++) {
+    const cx = rng() * size;
+    const cy = rng() * size;
+    const r = 16 + rng() * 14;
+    // Shadow scallop under the clump
+    paintDab(s, cx + r * 0.2, cy + r * 0.3, r * 1.05, r * 0.9, 0, rgba([112, 132, 96], 0.55));
+    // Rosette of round leaves
+    const leaves = 7 + Math.floor(rng() * 4);
+    for (let l = 0; l < leaves; l++) {
+      const a = (l / leaves) * Math.PI * 2 + rng() * 0.4;
+      const d = r * (0.45 + rng() * 0.25);
+      const lr = r * (0.36 + rng() * 0.14);
+      const lightness = clamp01(0.5 - Math.cos(a + Math.PI * 0.75) * 0.45 + (rng() - 0.5) * 0.2);
+      const tone = mixRgb([176, 194, 146], [236, 240, 200], lightness);
+      paintDab(s, cx + Math.cos(a) * d, cy + Math.sin(a) * d, lr, lr * 0.85, a, rgba(tone, 1));
+    }
+    paintDab(s, cx, cy, r * 0.45, r * 0.4, 0, rgba([214, 224, 180], 1));
+    // Sunlit cap & a couple of sparkle flecks
+    paintDab(s, cx - r * 0.25, cy - r * 0.3, r * 0.42, r * 0.28, -0.4, rgba([250, 250, 222], 0.85));
+    paintDab(s, cx - r * 0.35, cy - r * 0.45, r * 0.12, r * 0.09, 0, rgba([255, 255, 240], 0.9));
   }
 
-  return { albedo: canvas, height, roughness, normalStrength: 2.5 };
+  bakeLuminanceIntoHeight(s, 0.8);
+  return finishSurface(s, 2.2);
 });
 
 export function getPBRTextures(recipeId: string, maxAnisotropy = 4): PBRTextureSet {
