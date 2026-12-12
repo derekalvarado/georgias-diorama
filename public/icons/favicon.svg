@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCE7C8"/>
+      <stop offset="100%" stop-color="#CDE7EF"/>
+    </linearGradient>
+    <linearGradient id="earth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#A86B43"/>
+      <stop offset="100%" stop-color="#6F4429"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#sky)"/>
+  <!-- Diorama square cutaway -->
+  <polygon points="64,96 20,74 20,90 64,112 108,90 108,74" fill="url(#earth)"/>
+  <polygon points="64,52 108,74 64,96 20,74" fill="#79AD5A"/>
+  <!-- Stream ribbon -->
+  <path d="M40,64 C52,70 68,72 86,84 L74,90 C56,78 44,75 30,69 Z" fill="#5CC2D6"/>
+  <!-- Little oak tree -->
+  <rect x="41" y="45" width="7" height="18" rx="3" fill="#7C5032"/>
+  <circle cx="44" cy="40" r="14" fill="#5D9B4C"/>
+  <circle cx="38" cy="36" r="9" fill="#89BF5F"/>
+  <!-- Little pine tree -->
+  <rect x="75" y="48" width="6" height="14" rx="2" fill="#6F472B"/>
+  <polygon points="78,24 65,49 91,49" fill="#3E7C4E"/>
+  <polygon points="78,18 68,37 88,37" fill="#52955B"/>
+</svg>

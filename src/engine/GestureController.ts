@@ -1,0 +1,254 @@
+import * as THREE from 'three';
+
+export interface GestureCallbacks {
+  onSingleDown: (clientX: number, clientY: number, button: number) => 'orbit' | 'tool';
+  onSingleMove: (clientX: number, clientY: number) => void;
+  onSingleUp: (clientX: number, clientY: number, wasClick: boolean) => void;
+  onHoverMove: (clientX: number, clientY: number) => void;
+  onCancelTool: () => void;
+}
+
+interface PointerPos {
+  x: number;
+  y: number;
+}
+
+/**
+ * Multi-touch iPad & desktop camera/tool gesture arbiter.
+ * - 2-finger pinch/twist/drag ALWAYS zooms, orbits, and pans the camera smoothly.
+ * - 1-finger delegates to the active tool (sculpt, paint, drop, drag object) or orbits in View mode.
+ * - Desktop right-click drag and scroll wheel always orbit/zoom.
+ */
+export class GestureController {
+  private domElement: HTMLElement;
+  private camera: THREE.PerspectiveCamera;
+  private callbacks: GestureCallbacks;
+
+  // Spherical camera target & damped live state
+  private targetTheta = Math.PI * 0.25;
+  private targetPhi = 0.94;
+  private targetRadius = 18.8;
+  private targetLook = new THREE.Vector3(0, 0.25, 0);
+
+  private curTheta = Math.PI * 0.25;
+  private curPhi = 0.94;
+  private curRadius = 18.8;
+  private curLook = new THREE.Vector3(0, 0.25, 0);
+
+  private pointers = new Map<number, PointerPos>();
+  private activeSingleId: number | null = null;
+  private singleMode: 'orbit' | 'tool' | null = null;
+  private downPos: PointerPos = { x: 0, y: 0 };
+  private maxDragDist = 0;
+
+  private lastTwoCenter: PointerPos | null = null;
+  private lastTwoDist = 0;
+  private lastTwoAngle = 0;
+
+  constructor(
+    domElement: HTMLElement,
+    camera: THREE.PerspectiveCamera,
+    callbacks: GestureCallbacks
+  ) {
+    this.domElement = domElement;
+    this.camera = camera;
+    this.callbacks = callbacks;
+
+    this.updateCameraTransform(1);
+    this.bindEvents();
+  }
+
+  public resetView(): void {
+    this.targetTheta = Math.PI * 0.25;
+    this.targetPhi = 0.94;
+    this.targetRadius = 18.8;
+    this.targetLook.set(0, 0.25, 0);
+  }
+
+  public snapToShowcaseAngle(): void {
+    this.resetView();
+    this.curTheta = this.targetTheta;
+    this.curPhi = this.targetPhi;
+    this.curRadius = this.targetRadius;
+    this.curLook.copy(this.targetLook);
+    this.updateCameraTransform(1);
+  }
+
+  public update(dt: number): void {
+    const damp = 1 - Math.exp(-Math.min(0.1, dt) * 12);
+    this.curTheta += (this.targetTheta - this.curTheta) * damp;
+    this.curPhi += (this.targetPhi - this.curPhi) * damp;
+    this.curRadius += (this.targetRadius - this.curRadius) * damp;
+    this.curLook.lerp(this.targetLook, damp);
+    this.updateCameraTransform(1);
+  }
+
+  private updateCameraTransform(_factor: number): void {
+    const sinPhi = Math.sin(this.curPhi);
+    const x = this.curLook.x + this.curRadius * sinPhi * Math.sin(this.curTheta);
+    const y = this.curLook.y + this.curRadius * Math.cos(this.curPhi);
+    const z = this.curLook.z + this.curRadius * sinPhi * Math.cos(this.curTheta);
+    this.camera.position.set(x, y, z);
+    this.camera.lookAt(this.curLook);
+  }
+
+  private orbitBy(dx: number, dy: number): void {
+    this.targetTheta -= dx * 0.0068;
+    this.targetPhi = Math.max(0.28, Math.min(1.36, this.targetPhi - dy * 0.0062));
+  }
+
+  private zoomBy(factor: number): void {
+    this.targetRadius = Math.max(8.0, Math.min(24.5, this.targetRadius * factor));
+  }
+
+  private panBy(dx: number, dy: number): void {
+    const scale = this.targetRadius * 0.0012;
+    const right = new THREE.Vector3(Math.cos(this.curTheta), 0, -Math.sin(this.curTheta));
+    const forward = new THREE.Vector3(-Math.sin(this.curTheta), 0, -Math.cos(this.curTheta));
+    this.targetLook.addScaledVector(right, -dx * scale);
+    this.targetLook.addScaledVector(forward, dy * scale);
+    this.targetLook.x = Math.max(-3.5, Math.min(3.5, this.targetLook.x));
+    this.targetLook.z = Math.max(-3.5, Math.min(3.5, this.targetLook.z));
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    if (e.button === 2) {
+      e.preventDefault();
+    }
+    this.domElement.setPointerCapture(e.pointerId);
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.pointers.size >= 2) {
+      // Entering multi-touch camera gesture — immediately cancel any active 1-finger tool stroke
+      if (this.singleMode === 'tool') {
+        this.callbacks.onCancelTool();
+      }
+      this.activeSingleId = null;
+      this.singleMode = null;
+      this.initTwoFingerState();
+      return;
+    }
+
+    this.activeSingleId = e.pointerId;
+    this.downPos = { x: e.clientX, y: e.clientY };
+    this.maxDragDist = 0;
+
+    if (e.button === 1 || e.button === 2) {
+      this.singleMode = 'orbit';
+    } else {
+      this.singleMode = this.callbacks.onSingleDown(e.clientX, e.clientY, e.button);
+    }
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    const prev = this.pointers.get(e.pointerId);
+    if (!prev) {
+      this.callbacks.onHoverMove(e.clientX, e.clientY);
+      return;
+    }
+
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.pointers.size >= 2) {
+      this.handleTwoFingerMove();
+      return;
+    }
+
+    if (e.pointerId === this.activeSingleId) {
+      const dist = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
+      if (dist > this.maxDragDist) this.maxDragDist = dist;
+
+      if (this.singleMode === 'orbit') {
+        this.orbitBy(dx, dy);
+      } else if (this.singleMode === 'tool') {
+        this.callbacks.onSingleMove(e.clientX, e.clientY);
+      }
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    this.pointers.delete(e.pointerId);
+    if (this.domElement.hasPointerCapture(e.pointerId)) {
+      this.domElement.releasePointerCapture(e.pointerId);
+    }
+
+    if (this.pointers.size < 2) {
+      this.lastTwoCenter = null;
+    }
+
+    if (e.pointerId === this.activeSingleId) {
+      const wasClick = this.maxDragDist < 10;
+      this.callbacks.onSingleUp(e.clientX, e.clientY, wasClick);
+      this.activeSingleId = null;
+      this.singleMode = null;
+    }
+  };
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.07 : 0.935;
+    this.zoomBy(factor);
+  };
+
+  private onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+  };
+
+  private initTwoFingerState(): void {
+    const pts = Array.from(this.pointers.values());
+    if (pts.length < 2) return;
+    const [a, b] = pts;
+    this.lastTwoCenter = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+    this.lastTwoDist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
+    this.lastTwoAngle = Math.atan2(b.y - a.y, b.x - a.x);
+  }
+
+  private handleTwoFingerMove(): void {
+    const pts = Array.from(this.pointers.values());
+    if (pts.length < 2) return;
+    const [a, b] = pts;
+    const center = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+    const dist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+
+    if (this.lastTwoCenter) {
+      const dcx = center.x - this.lastTwoCenter.x;
+      const dcy = center.y - this.lastTwoCenter.y;
+      // Vertical 2-finger drag tilts pitch, horizontal pans gently, pinch zooms, twist rotates!
+      this.orbitBy(0, dcy * 0.85);
+      this.panBy(dcx * 0.7, 0);
+
+      const pinchRatio = this.lastTwoDist / dist;
+      this.zoomBy(pinchRatio);
+
+      let dAngle = angle - this.lastTwoAngle;
+      while (dAngle > Math.PI) dAngle -= Math.PI * 2;
+      while (dAngle < -Math.PI) dAngle += Math.PI * 2;
+      this.targetTheta += dAngle * 1.15;
+    }
+
+    this.lastTwoCenter = center;
+    this.lastTwoDist = dist;
+    this.lastTwoAngle = angle;
+  }
+
+  private bindEvents(): void {
+    this.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.domElement.addEventListener('pointermove', this.onPointerMove);
+    this.domElement.addEventListener('pointerup', this.onPointerUp);
+    this.domElement.addEventListener('pointercancel', this.onPointerUp);
+    this.domElement.addEventListener('wheel', this.onWheel, { passive: false });
+    this.domElement.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  public dispose(): void {
+    this.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.domElement.removeEventListener('pointermove', this.onPointerMove);
+    this.domElement.removeEventListener('pointerup', this.onPointerUp);
+    this.domElement.removeEventListener('pointercancel', this.onPointerUp);
+    this.domElement.removeEventListener('wheel', this.onWheel);
+    this.domElement.removeEventListener('contextmenu', this.onContextMenu);
+  }
+}

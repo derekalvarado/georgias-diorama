@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+:root {
+  --parchment: rgba(250, 247, 240, 0.9);
+  --parchment-solid: #faf7f0;
+  --walnut-rim: #c9b79c;
+  --pine-ink: #2b3a2e;
+  --pine-muted: #5d6e5f;
+  --meadow-green: #4a8b5c;
+  --stream-teal: #3e9eb5;
+  --lantern-amber: #e89b3c;
+  --berry-rose: #c9565b;
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  color: var(--pine-ink);
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.parchment-surface {
+  background: var(--parchment);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(201, 183, 156, 0.72);
+  box-shadow:
+    0 8px 28px rgba(43, 58, 46, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.safe-top {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.safe-x {
+  padding-left: max(14px, env(safe-area-inset-left));
+  padding-right: max(14px, env(safe-area-inset-right));
+}
+
+/* Custom warm tactile range input for iPad touch */
+input[type='range'].storybook-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(201, 183, 156, 0.45);
+  outline: none;
+}
+
+input[type='range'].storybook-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #faf7f0;
+  border: 3px solid #4a8b5c;
+  box-shadow: 0 2px 8px rgba(43, 58, 46, 0.25);
+  cursor: pointer;
+}
+
+input[type='range'].storybook-slider.amber::-webkit-slider-thumb {
+  border-color: #e89b3c;
+}
+
+input[type='range'].storybook-slider.teal::-webkit-slider-thumb {
+  border-color: #3e9eb5;
+}
+
+/* Subtle horizontal scrollbar hiding for iPad catalog strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

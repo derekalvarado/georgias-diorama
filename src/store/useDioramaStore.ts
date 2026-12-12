@@ -1,0 +1,376 @@
+import { create } from 'zustand';
+import { DEFAULT_BIOME_ID } from '../biomes/biomeRegistry';
+import {
+  cloneTerrainData,
+  createId,
+  deserializeTerrain,
+  type AppScreen,
+  type CatalogCategory,
+  type HistorySnapshot,
+  type LightingSettings,
+  type PlacedObject,
+  type SavedDioramaSummary,
+  type SculptBrush,
+  type TerrainData,
+  type ToolMode,
+} from './types';
+import { createBlankPreset, createEnchantedBrookPreset } from './presets';
+import {
+  deleteSavedDiorama,
+  duplicateSavedDiorama,
+  listSavedDioramas,
+  loadDioramaRecord,
+  renameSavedDiorama,
+  saveDioramaRecord,
+} from './persistence';
+
+const MAX_HISTORY = 30;
+
+export interface DioramaStoreState {
+  screen: AppScreen;
+  activeWorldId: string;
+  worldName: string;
+  biomeId: string;
+  createdAt: number;
+  lastSavedAt: number | null;
+  isDirty: boolean;
+
+  savedWorlds: SavedDioramaSummary[];
+  worldsLoaded: boolean;
+
+  terrain: TerrainData;
+  placedObjects: PlacedObject[];
+  lighting: LightingSettings;
+  terrainRevision: number;
+
+  toolMode: ToolMode;
+  sculptBrush: SculptBrush;
+  paintChannel: 0 | 1 | 2 | 3;
+  brushSize: number; // world radius 0.6..2.4
+  brushStrength: number; // 0.2..1.0
+
+  buildCategory: CatalogCategory;
+  activeCatalogId: string;
+  selectedObjectId: string | null;
+
+  undoStack: HistorySnapshot[];
+  redoStack: HistorySnapshot[];
+
+  // Actions
+  refreshSavedWorlds: () => Promise<void>;
+  startNewWorld: (preset: 'enchanted_brook' | 'blank', biomeId?: string) => void;
+  openSavedWorld: (id: string) => Promise<boolean>;
+  saveCurrentWorld: (thumbnailDataUrl?: string | null) => Promise<void>;
+  returnToMenu: (thumbnailDataUrl?: string | null) => Promise<void>;
+  setWorldName: (name: string) => void;
+  renameWorldInGallery: (id: string, name: string) => Promise<void>;
+  duplicateWorldInGallery: (id: string) => Promise<void>;
+  deleteWorldInGallery: (id: string) => Promise<void>;
+
+  setToolMode: (mode: ToolMode) => void;
+  setSculptBrush: (brush: SculptBrush) => void;
+  setPaintChannel: (ch: 0 | 1 | 2 | 3) => void;
+  setBrushSize: (size: number) => void;
+  setBrushStrength: (strength: number) => void;
+  setBuildCategory: (cat: CatalogCategory) => void;
+  setActiveCatalogId: (id: string) => void;
+  setSelectedObjectId: (id: string | null) => void;
+
+  setLighting: (patch: Partial<LightingSettings>) => void;
+
+  // Snapshot / Undo-Redo
+  pushHistorySnapshot: () => void;
+  markTerrainChanged: () => void;
+  undo: () => void;
+  redo: () => void;
+
+  // Placed objects
+  addPlacedObject: (obj: Omit<PlacedObject, 'id'>) => PlacedObject;
+  updatePlacedObject: (id: string, patch: Partial<PlacedObject>, recordHistory?: boolean) => void;
+  duplicateSelectedObject: () => void;
+  deleteSelectedObject: () => void;
+}
+
+const initialPreset = createEnchantedBrookPreset(DEFAULT_BIOME_ID);
+
+function captureSnapshot(terrain: TerrainData, placedObjects: PlacedObject[]): HistorySnapshot {
+  return {
+    heights: new Float32Array(terrain.heights),
+    paint: new Uint8Array(terrain.paint),
+    placedObjects: placedObjects.map((o) => ({ ...o })),
+  };
+}
+
+export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
+  screen: 'menu',
+  activeWorldId: createId('world'),
+  worldName: initialPreset.name,
+  biomeId: initialPreset.biomeId,
+  createdAt: Date.now(),
+  lastSavedAt: null,
+  isDirty: false,
+
+  savedWorlds: [],
+  worldsLoaded: false,
+
+  terrain: cloneTerrainData(initialPreset.terrain),
+  placedObjects: initialPreset.placedObjects,
+  lighting: { ...initialPreset.lighting },
+  terrainRevision: 1,
+
+  toolMode: 'view',
+  sculptBrush: 'raise',
+  paintChannel: 0,
+  brushSize: 1.3,
+  brushStrength: 0.62,
+
+  buildCategory: 'trees',
+  activeCatalogId: 'oak_tree',
+  selectedObjectId: null,
+
+  undoStack: [],
+  redoStack: [],
+
+  refreshSavedWorlds: async () => {
+    const list = await listSavedDioramas();
+    set({ savedWorlds: list, worldsLoaded: true });
+  },
+
+  startNewWorld: (presetKind, biomeId = DEFAULT_BIOME_ID) => {
+    const preset =
+      presetKind === 'blank'
+        ? createBlankPreset(biomeId)
+        : createEnchantedBrookPreset(biomeId);
+    const count = get().savedWorlds.length + 1;
+    const defaultName =
+      presetKind === 'blank' ? `My Meadow #${count}` : `Enchanted Brook #${count}`;
+
+    set((s) => ({
+      screen: 'editor',
+      activeWorldId: createId('world'),
+      worldName: defaultName,
+      biomeId: preset.biomeId,
+      createdAt: Date.now(),
+      lastSavedAt: null,
+      isDirty: true,
+      terrain: cloneTerrainData(preset.terrain),
+      placedObjects: preset.placedObjects.map((o) => ({ ...o })),
+      lighting: { ...preset.lighting },
+      terrainRevision: s.terrainRevision + 1,
+      selectedObjectId: null,
+      toolMode: 'view',
+      undoStack: [],
+      redoStack: [],
+    }));
+  },
+
+  openSavedWorld: async (id) => {
+    const rec = await loadDioramaRecord(id);
+    if (!rec) return false;
+    const terrain = deserializeTerrain(rec.terrain);
+    set((s) => ({
+      screen: 'editor',
+      activeWorldId: rec.id,
+      worldName: rec.name,
+      biomeId: rec.biomeId,
+      createdAt: rec.createdAt,
+      lastSavedAt: rec.updatedAt,
+      isDirty: false,
+      terrain,
+      placedObjects: rec.placedObjects.map((o) => ({ ...o })),
+      lighting: { ...rec.lighting },
+      terrainRevision: s.terrainRevision + 1,
+      selectedObjectId: null,
+      toolMode: 'view',
+      undoStack: [],
+      redoStack: [],
+    }));
+    return true;
+  },
+
+  saveCurrentWorld: async (thumbnailDataUrl) => {
+    const s = get();
+    const existing = s.savedWorlds.find((w) => w.id === s.activeWorldId);
+    const thumb = thumbnailDataUrl !== undefined ? thumbnailDataUrl : existing?.thumbnailDataUrl ?? null;
+    const summary = await saveDioramaRecord({
+      id: s.activeWorldId,
+      name: s.worldName,
+      biomeId: s.biomeId,
+      createdAt: s.createdAt,
+      thumbnailDataUrl: thumb,
+      terrain: s.terrain,
+      placedObjects: s.placedObjects,
+      lighting: s.lighting,
+    });
+    const list = await listSavedDioramas();
+    set({
+      savedWorlds: list,
+      lastSavedAt: summary.updatedAt,
+      isDirty: false,
+    });
+  },
+
+  returnToMenu: async (thumbnailDataUrl) => {
+    await get().saveCurrentWorld(thumbnailDataUrl);
+    set({
+      screen: 'menu',
+      selectedObjectId: null,
+    });
+  },
+
+  setWorldName: (name) => set({ worldName: name, isDirty: true }),
+
+  renameWorldInGallery: async (id, name) => {
+    const list = await renameSavedDiorama(id, name);
+    set((s) => ({
+      savedWorlds: list,
+      worldName: s.activeWorldId === id ? name : s.worldName,
+    }));
+  },
+
+  duplicateWorldInGallery: async (id) => {
+    await duplicateSavedDiorama(id);
+    const list = await listSavedDioramas();
+    set({ savedWorlds: list });
+  },
+
+  deleteWorldInGallery: async (id) => {
+    const list = await deleteSavedDiorama(id);
+    set({ savedWorlds: list });
+  },
+
+  setToolMode: (mode) =>
+    set((s) => ({
+      toolMode: mode,
+      selectedObjectId: mode === 'sculpt' || mode === 'paint' ? null : s.selectedObjectId,
+    })),
+
+  setSculptBrush: (sculptBrush) => set({ sculptBrush }),
+  setPaintChannel: (paintChannel) => set({ paintChannel }),
+  setBrushSize: (brushSize) => set({ brushSize }),
+  setBrushStrength: (brushStrength) => set({ brushStrength }),
+  setBuildCategory: (buildCategory) => set({ buildCategory }),
+  setActiveCatalogId: (activeCatalogId) => set({ activeCatalogId, toolMode: 'build', selectedObjectId: null }),
+  setSelectedObjectId: (selectedObjectId) => set({ selectedObjectId }),
+
+  setLighting: (patch) =>
+    set((s) => ({
+      lighting: { ...s.lighting, ...patch },
+      isDirty: true,
+    })),
+
+  pushHistorySnapshot: () => {
+    const s = get();
+    const snap = captureSnapshot(s.terrain, s.placedObjects);
+    const nextUndo = [...s.undoStack, snap];
+    if (nextUndo.length > MAX_HISTORY) {
+      nextUndo.shift();
+    }
+    set({ undoStack: nextUndo, redoStack: [] });
+  },
+
+  markTerrainChanged: () =>
+    set((s) => ({
+      terrainRevision: s.terrainRevision + 1,
+      isDirty: true,
+    })),
+
+  undo: () => {
+    const s = get();
+    if (s.undoStack.length === 0) return;
+    const prev = s.undoStack[s.undoStack.length - 1];
+    const currentSnap = captureSnapshot(s.terrain, s.placedObjects);
+    const nextTerrain: TerrainData = {
+      heights: new Float32Array(prev.heights),
+      paint: new Uint8Array(prev.paint),
+      waterLevel: s.terrain.waterLevel,
+    };
+    set({
+      terrain: nextTerrain,
+      placedObjects: prev.placedObjects.map((o) => ({ ...o })),
+      undoStack: s.undoStack.slice(0, -1),
+      redoStack: [...s.redoStack, currentSnap].slice(-MAX_HISTORY),
+      terrainRevision: s.terrainRevision + 1,
+      selectedObjectId: null,
+      isDirty: true,
+    });
+  },
+
+  redo: () => {
+    const s = get();
+    if (s.redoStack.length === 0) return;
+    const next = s.redoStack[s.redoStack.length - 1];
+    const currentSnap = captureSnapshot(s.terrain, s.placedObjects);
+    const nextTerrain: TerrainData = {
+      heights: new Float32Array(next.heights),
+      paint: new Uint8Array(next.paint),
+      waterLevel: s.terrain.waterLevel,
+    };
+    set({
+      terrain: nextTerrain,
+      placedObjects: next.placedObjects.map((o) => ({ ...o })),
+      redoStack: s.redoStack.slice(0, -1),
+      undoStack: [...s.undoStack, currentSnap].slice(-MAX_HISTORY),
+      terrainRevision: s.terrainRevision + 1,
+      selectedObjectId: null,
+      isDirty: true,
+    });
+  },
+
+  addPlacedObject: (obj) => {
+    get().pushHistorySnapshot();
+    const placed: PlacedObject = {
+      ...obj,
+      id: createId('obj'),
+    };
+    set((s) => ({
+      placedObjects: [...s.placedObjects, placed],
+      selectedObjectId: placed.id,
+      isDirty: true,
+    }));
+    return placed;
+  },
+
+  updatePlacedObject: (id, patch, recordHistory = false) => {
+    if (recordHistory) {
+      get().pushHistorySnapshot();
+    }
+    set((s) => ({
+      placedObjects: s.placedObjects.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+      isDirty: true,
+    }));
+  },
+
+  duplicateSelectedObject: () => {
+    const s = get();
+    if (!s.selectedObjectId) return;
+    const orig = s.placedObjects.find((o) => o.id === s.selectedObjectId);
+    if (!orig) return;
+    get().pushHistorySnapshot();
+    const offset = 0.65;
+    const copy: PlacedObject = {
+      ...orig,
+      id: createId('obj'),
+      x: Math.max(-5.3, Math.min(5.3, orig.x + offset)),
+      z: Math.max(-5.3, Math.min(5.3, orig.z + offset * 0.5)),
+      rotation: orig.rotation + 0.45,
+      seed: Math.floor(Math.random() * 10000),
+    };
+    set((curr) => ({
+      placedObjects: [...curr.placedObjects, copy],
+      selectedObjectId: copy.id,
+      isDirty: true,
+    }));
+  },
+
+  deleteSelectedObject: () => {
+    const s = get();
+    if (!s.selectedObjectId) return;
+    get().pushHistorySnapshot();
+    set((curr) => ({
+      placedObjects: curr.placedObjects.filter((o) => o.id !== curr.selectedObjectId),
+      selectedObjectId: null,
+      isDirty: true,
+    }));
+  },
+}));
