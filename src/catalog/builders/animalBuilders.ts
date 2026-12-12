@@ -357,16 +357,16 @@ export function buildDeer(_seed: number): THREE.Group {
   const head = new THREE.Group();
   head.position.set(0.1, 0.26, 0);
   neckPivot.add(head);
-  const R = 0.15;
+  const R = 0.135;
   const HS: [number, number, number] = [1.05, 0.95, 1.0];
   blob(head, coat, [0, 0, 0], [R * HS[0], R * HS[1], R * HS[2]]);
   // Cream muzzle that melts into the face
-  blob(head, cream, [0.1, -0.055, 0], [0.085, 0.07, 0.09]);
-  blob(head, dark, [0.182, -0.035, 0], [0.024, 0.018, 0.03], true);
+  blob(head, cream, [0.095, -0.05, 0], [0.08, 0.065, 0.082]);
+  blob(head, dark, [0.172, -0.032, 0], [0.024, 0.018, 0.03], true);
 
   for (const side of [-1, 1]) {
-    addEye(head, R, HS, [0.62, 0.12, side * 0.62], 0.05);
-    addBlush(head, R, HS, [0.5, -0.32, side * 0.78], 0.034);
+    addEye(head, R, HS, [0.55, 0.14, side * 0.7], 0.033);
+    addBlush(head, R, HS, [0.5, -0.32, side * 0.78], 0.026);
     // Big soft floppy ears sticking out sideways
     addEar(
       head,
@@ -429,9 +429,9 @@ export function buildFox(_seed: number): THREE.Group {
   // Big animated head
   const headGroup = new THREE.Group();
   headGroup.name = 'fox_head';
-  headGroup.position.set(0.02, 0.38, 0);
+  headGroup.position.set(0.02, 0.37, 0);
   root.add(headGroup);
-  const R = 0.15;
+  const R = 0.138;
   const HS: [number, number, number] = [1.0, 0.92, 1.12];
   blob(headGroup, fur, [0, 0, 0], [R * HS[0], R * HS[1], R * HS[2]]);
   // Cream cheek ruffs and little rounded muzzle
@@ -443,8 +443,8 @@ export function buildFox(_seed: number): THREE.Group {
 
   const earGeo = twoToneLeafGeo(0.85, '#E2732F', '#3A2A24', 0.68);
   for (const side of [-1, 1]) {
-    addEye(headGroup, R, HS, [0.66, 0.16, side * 0.56], 0.046);
-    addBlush(headGroup, R, HS, [0.52, -0.22, side * 0.72], 0.03);
+    addEye(headGroup, R, HS, [0.66, 0.16, side * 0.58], 0.037);
+    addBlush(headGroup, R, HS, [0.52, -0.22, side * 0.72], 0.025);
     addEar(
       headGroup,
       earGeo,
@@ -522,9 +522,9 @@ export function buildBunny(_seed: number): THREE.Group {
 
   // Huge round head
   const head = new THREE.Group();
-  head.position.set(0.07, 0.25, 0);
+  head.position.set(0.07, 0.24, 0);
   bodyGroup.add(head);
-  const R = 0.12;
+  const R = 0.11;
   const HS: [number, number, number] = [1.0, 0.92, 1.06];
   blob(head, fur, [0, 0, 0], [R * HS[0], R * HS[1], R * HS[2]]);
   // Puffy muzzle cheeks + tiny pink nose
@@ -534,8 +534,8 @@ export function buildBunny(_seed: number): THREE.Group {
   blob(head, pink, [0.128, -0.016, 0], [0.016, 0.012, 0.018], true);
 
   for (const side of [-1, 1]) {
-    addEye(head, R, HS, [0.68, 0.12, side * 0.56], 0.04);
-    addBlush(head, R, HS, [0.5, -0.3, side * 0.76], 0.026);
+    addEye(head, R, HS, [0.66, 0.12, side * 0.6], 0.032);
+    addBlush(head, R, HS, [0.5, -0.3, side * 0.76], 0.022);
     addEar(
       head,
       leafGeo(0.1),
@@ -592,9 +592,9 @@ function buildSingleDuck(isMallard: boolean): THREE.Group {
 
   // Big head sitting right on the body (no neck: maximum chibi)
   const head = new THREE.Group();
-  head.position.set(0.08, 0.2, 0);
+  head.position.set(0.08, 0.19, 0);
   duck.add(head);
-  const R = 0.085;
+  const R = 0.078;
   const HS: [number, number, number] = [1.0, 0.95, 1.0];
   blob(head, headMat, [0, 0, 0], [R, R * HS[1], R]);
 
@@ -620,8 +620,8 @@ function buildSingleDuck(isMallard: boolean): THREE.Group {
   blob(head, beakMat, [0.078, -0.032, 0], [0.034, 0.011, 0.03], true);
 
   for (const side of [-1, 1]) {
-    addEye(head, R, HS, [0.62, 0.2, side * 0.6], 0.03);
-    addBlush(head, R, HS, [0.4, -0.25, side * 0.85], 0.02);
+    addEye(head, R, HS, [0.62, 0.2, side * 0.62], 0.024);
+    addBlush(head, R, HS, [0.4, -0.25, side * 0.85], 0.017);
   }
 
   return duck;
