@@ -4,8 +4,6 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
-  ChevronUp,
   Droplets,
   Equal,
   Eye,
@@ -21,7 +19,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { getBiome } from '../biomes/biomeRegistry';
-import { getCatalogItem, getCatalogItemsForBiome } from '../catalog/catalogRegistry';
+import { getCatalogItemsForBiome } from '../catalog/catalogRegistry';
 import { renderCatalogThumbnail } from '../catalog/thumbnailRenderer';
 import { useDioramaStore } from '../store/useDioramaStore';
 import type { CatalogCategory, SculptBrush, ToolMode } from '../store/types';
@@ -112,14 +110,12 @@ export function ToolDock() {
     [biomeId, buildCategory]
   );
 
-  // Lazily render crisp 3D miniature thumbnails for visible catalog items (and active item chip)
+  // Lazily render crisp 3D miniature thumbnails for visible catalog items
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   useEffect(() => {
     if (toolMode !== 'build') return;
     let cancelled = false;
-    const neededIds = new Set(categoryItems.map((i) => i.id));
-    if (activeCatalogId) neededIds.add(activeCatalogId);
-    const missing = [...neededIds].filter((id) => !thumbs[id]);
+    const missing = categoryItems.map((i) => i.id).filter((id) => !thumbs[id]);
     if (missing.length === 0) return;
 
     const timer = window.setTimeout(() => {
@@ -135,14 +131,9 @@ export function ToolDock() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [toolMode, categoryItems, activeCatalogId, thumbs]);
+  }, [toolMode, categoryItems, thumbs]);
 
-  const activeSizeLabel =
-    BRUSH_SIZES.find((sz) => Math.abs(brushSize - sz.value) < 0.15)?.label ?? 'M';
   const activePaintLayer = biome.paintLayers[paintChannel] ?? biome.paintLayers[0];
-  const activeSculptDef =
-    SCULPT_BRUSHES.find((b) => b.id === sculptBrush) ?? SCULPT_BRUSHES[0];
-  const activeCatalogItem = getCatalogItem(activeCatalogId);
   const activeCategoryDef =
     BUILD_CATEGORIES.find((c) => c.id === buildCategory) ?? BUILD_CATEGORIES[0];
 
@@ -208,74 +199,6 @@ export function ToolDock() {
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>
-    );
-  };
-
-  // Compact collapsed chip so Georgia sees what's equipped and can reopen in 1 tap
-  const renderCollapsedChip = () => {
-    if (toolMode === 'view' || isToolDrawerOpen) return null;
-    const ExpandIcon = isSideRail ? ChevronRight : ChevronUp;
-    const SculptIcon = activeSculptDef.icon;
-
-    return (
-      <button
-        type="button"
-        onClick={() => setToolDrawerOpen(true)}
-        aria-label="Show tool options"
-        className={`parchment-surface pointer-events-auto flex h-9 items-center gap-2 rounded-full px-3 text-xs font-extrabold text-[#2B3A2E] transition hover:bg-[#FAF7F0] active:scale-95 ${
-          isSideRail ? 'drawer-enter-side' : 'drawer-enter-up'
-        }`}
-      >
-        {toolMode === 'sculpt' && (
-          <>
-            <SculptIcon
-              className="h-3.5 w-3.5"
-              style={{ color: activeSculptDef.accent ?? '#4A8B5C' }}
-            />
-            <span>{activeSculptDef.id === 'stream' ? 'Stream' : activeSculptDef.label}</span>
-            <span className="rounded-md bg-[#EFE8DA] px-1.5 py-0.5 text-[10px] text-[#5D6E5F]">
-              {activeSizeLabel}
-            </span>
-          </>
-        )}
-
-        {toolMode === 'paint' && (
-          <>
-            <span
-              className="h-3.5 w-3.5 rounded-full border border-white shadow-xs"
-              style={{ backgroundColor: activePaintLayer.swatchHex }}
-            />
-            <span>{activePaintLayer.label}</span>
-            <span className="rounded-md bg-[#EFE8DA] px-1.5 py-0.5 text-[10px] text-[#5D6E5F]">
-              {activeSizeLabel}
-            </span>
-          </>
-        )}
-
-        {toolMode === 'build' && (
-          <>
-            {thumbs[activeCatalogId] ? (
-              <img
-                src={thumbs[activeCatalogId]}
-                alt=""
-                className="h-5 w-5 object-contain"
-              />
-            ) : (
-              <Trees className="h-3.5 w-3.5 text-[#4A8B5C]" />
-            )}
-            <span className="max-w-[110px] truncate">{activeCatalogItem?.name ?? 'Item'}</span>
-          </>
-        )}
-
-        {toolMode === 'light' && (
-          <>
-            <Sun className="h-3.5 w-3.5 text-[#E89B3C]" />
-            <span>{formatCompactHour(lighting.timeOfDay)}</span>
-          </>
-        )}
-
-        <ExpandIcon className="h-3.5 w-3.5 text-[#6A796B]" />
-      </button>
     );
   };
 
@@ -608,6 +531,7 @@ export function ToolDock() {
                 type="button"
                 onClick={() => handleModeTap(m.id)}
                 aria-pressed={active}
+                aria-expanded={m.id !== 'view' ? active && isToolDrawerOpen : undefined}
                 title={active && m.id !== 'view' ? `${m.label} (tap to hide/show)` : m.label}
                 className={`relative flex h-[48px] w-[52px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-extrabold leading-none transition active:scale-95 ${
                   active ? 'text-[#FAF7F0] shadow-sm' : 'text-[#3C4E40] hover:bg-[#EFE8DA]'
@@ -627,9 +551,8 @@ export function ToolDock() {
           })}
         </nav>
 
-        {/* Contextual Side Drawer or Collapsed Chip */}
+        {/* Contextual Side Drawer */}
         {renderDrawer()}
-        {renderCollapsedChip()}
       </div>
     );
   }
@@ -638,7 +561,6 @@ export function ToolDock() {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 safe-bottom safe-x">
       {renderDrawer()}
-      {renderCollapsedChip()}
 
       <nav
         aria-label="Diorama tools"
@@ -653,6 +575,7 @@ export function ToolDock() {
               type="button"
               onClick={() => handleModeTap(m.id)}
               aria-pressed={active}
+              aria-expanded={m.id !== 'view' ? active && isToolDrawerOpen : undefined}
               className={`relative flex h-12 min-w-[58px] flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 text-[11px] font-extrabold leading-none transition active:scale-95 ${
                 active ? 'text-[#FAF7F0] shadow-sm' : 'text-[#3C4E40] hover:bg-[#EFE8DA]'
               }`}

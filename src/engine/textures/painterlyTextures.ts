@@ -419,79 +419,55 @@ registerTextureRecipe('woodland_moss', (size) => {
   return finishSurface(s, 2.4);
 });
 
-// 3. COBBLE PATH: warm sandy dirt, dry-brush streaks & a few outlined stepping stones
+// 3. COBBLE PATH: warm sandy earth embedded with hand-painted stepping stones
 registerTextureRecipe('cobble_path', (size) => {
   const s = createSurface(size);
-  const dirt: RGB[] = [
-    [168, 128, 88],
-    [196, 158, 110],
-    [218, 184, 136],
-    [232, 204, 158],
-  ];
-  const ink: RGB = [104, 74, 50];
+
+  const dirtDark: RGB = [148, 114, 79];
+  const dirtWarm: RGB = [202, 168, 122];
+
   const stoneTones: RGB[] = [
-    [214, 200, 174],
-    [196, 186, 166],
-    [222, 208, 180],
-    [184, 178, 166],
+    [224, 206, 173],
+    [206, 186, 152],
+    [194, 174, 146],
+    [216, 194, 155],
+    [186, 178, 160],
   ];
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const broad = tileableFbm(u, v, 3, 3, 613);
-      const fine = tileableFbm(u, v, 20, 2, 641);
-      const t = posterize(broad * 0.85 + fine * 0.3 - 0.05, 4, 0.24);
+      const w = tileableWorley(u, v, 7, 523, 0.72);
+      const grain = tileableFbm(u, v, 16, 4, 613);
+      const edge = w.f2 - w.f1;
+      const isStone = edge > 0.14 && w.cellId > 0.22;
+
+      let c = mixRgb(dirtDark, dirtWarm, grain);
+      let h = grain * 0.28;
+      let r = 0.88;
+
+      if (isStone) {
+        const bevel = Math.min(1, (edge - 0.14) / 0.14);
+        const stoneBase = stoneTones[Math.floor(w.cellId * stoneTones.length) % stoneTones.length];
+        // Subtle painterly top-left sunlit highlight on each stepping stone
+        const highlight = Math.max(-0.15, Math.min(0.22, (-w.dx - w.dy) * 0.28));
+        const litStone: RGB = [
+          stoneBase[0] * (1 + highlight) + (grain - 0.5) * 18,
+          stoneBase[1] * (1 + highlight) + (grain - 0.5) * 16,
+          stoneBase[2] * (1 + highlight) + (grain - 0.5) * 14,
+        ];
+        c = mixRgb(dirtDark, litStone, bevel);
+        h = 0.32 + Math.sqrt(bevel) * 0.62 + (grain - 0.5) * 0.06;
+        r = 0.72 + (1 - bevel) * 0.16;
+      }
+
       const idx = y * size + x;
-      setPixel(s, idx, ramp(dirt, t), t * 0.4, 0.9);
+      setPixel(s, idx, c, h, r);
     }
   }
   s.ctx.putImageData(s.img, 0, 0);
-
-  const rng = mulberry32(523);
-  // Dry-brush streaks: long pale and shadowy swipes
-  for (let i = 0; i < 90; i++) {
-    const tone = rng() > 0.55 ? dirt[3] : dirt[0];
-    paintDab(s, rng() * size, rng() * size, 10 + rng() * 16, 1.6 + rng() * 2.2, (rng() - 0.5) * 0.5, rgba(tone, 0.32));
-  }
-  // Gravel specks
-  for (let i = 0; i < 160; i++) {
-    const r = 0.8 + rng() * 1.4;
-    paintDab(s, rng() * size, rng() * size, r, r * 0.8, rng(), rgba(rng() > 0.5 ? [150, 118, 86] : [238, 222, 190], 0.7));
-  }
-  // Stepping stones, spaced on a jittered grid so they never pile up
-  const grid = 4;
-  for (let gy = 0; gy < grid; gy++) {
-    for (let gx = 0; gx < grid; gx++) {
-      if (rng() < 0.5) continue;
-      const cx = ((gx + 0.5 + (rng() - 0.5) * 0.5) / grid) * size;
-      const cy = ((gy + 0.5 + (rng() - 0.5) * 0.5) / grid) * size;
-      const rx = size * (0.06 + rng() * 0.04);
-      const ry = rx * (0.62 + rng() * 0.25);
-      const tone = jitterRgb(stoneTones[Math.floor(rng() * stoneTones.length)], rng, 0.08);
-      paintPebble(s, cx, cy, rx, ry, (rng() - 0.5) * 0.8, tone, ink);
-      // Smaller companion pebbles
-      for (let k = 0; k < 2; k++) {
-        if (rng() < 0.5) continue;
-        const a = rng() * Math.PI * 2;
-        const pr = rx * (0.25 + rng() * 0.2);
-        paintPebble(
-          s,
-          cx + Math.cos(a) * rx * 1.5,
-          cy + Math.sin(a) * ry * 1.6,
-          pr,
-          pr * 0.75,
-          rng(),
-          jitterRgb(stoneTones[1], rng, 0.1),
-          ink
-        );
-      }
-    }
-  }
-
-  bakeLuminanceIntoHeight(s, 0.85);
-  return finishSurface(s, 2.6);
+  return finishSurface(s, 4.0);
 });
 
 // 4. RIVER PEBBLES: rounded, outlined stream stones in cool slate & warm sand
