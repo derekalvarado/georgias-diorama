@@ -487,6 +487,13 @@ export class DioramaEngine {
     }
   }
 
+  private dismissToolDrawerIfOpen(): void {
+    const state = useDioramaStore.getState();
+    if (state.isToolDrawerOpen) {
+      state.setToolDrawerOpen(false);
+    }
+  }
+
   private handleSingleDown = (clientX: number, clientY: number): 'orbit' | 'tool' => {
     const state = useDioramaStore.getState();
 
@@ -494,6 +501,7 @@ export class DioramaEngine {
     if (state.toolMode === 'sculpt' || state.toolMode === 'paint') {
       const pt = this.raycastTerrain(clientX, clientY);
       if (!pt) return 'orbit';
+      this.dismissToolDrawerIfOpen();
       state.pushHistorySnapshot();
       this.isSculptingOrPainting = true;
       this.flattenTargetY = sampleTerrainHeight(state.terrain.heights, pt.x, pt.z);
@@ -515,6 +523,7 @@ export class DioramaEngine {
         const planeY = entry.group.position.y;
         const pt = this.raycastHorizontalPlane(clientX, clientY, planeY);
         if (pt) {
+          this.dismissToolDrawerIfOpen();
           this.rotatingObjectId = existing.id;
           this.rotatePlaneY = planeY;
           this.rotateStartObjAngle = existing.rotation;
@@ -529,6 +538,7 @@ export class DioramaEngine {
       if (hitObjectId && hitObjectId === state.selectedObjectId) {
         const pt = this.raycastTerrain(clientX, clientY);
         if (existing && pt) {
+          this.dismissToolDrawerIfOpen();
           this.draggingObjectId = hitObjectId;
           this.dragOffset.set(existing.x - pt.x, 0, existing.z - pt.z);
           this.dragStartClient.set(clientX, clientY);
@@ -622,6 +632,7 @@ export class DioramaEngine {
       if (state.toolMode === 'build') {
         const hitObj = this.raycastPlacedObject(clientX, clientY);
         if (hitObj) {
+          this.dismissToolDrawerIfOpen();
           state.setSelectedObjectId(hitObj);
           return;
         }
@@ -629,6 +640,7 @@ export class DioramaEngine {
         if (pt) {
           const def = getCatalogItem(state.activeCatalogId);
           if (def) {
+            this.dismissToolDrawerIfOpen();
             const clampedX = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.x));
             const clampedZ = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.z));
             state.addPlacedObject({
@@ -643,6 +655,9 @@ export class DioramaEngine {
           }
         }
       } else if (state.toolMode === 'view' || state.toolMode === 'light') {
+        if (state.toolMode === 'light') {
+          this.dismissToolDrawerIfOpen();
+        }
         const hitObj = this.raycastPlacedObject(clientX, clientY);
         state.setSelectedObjectId(hitObj);
       }
