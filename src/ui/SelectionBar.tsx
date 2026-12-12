@@ -39,7 +39,7 @@ export function SelectionBar() {
           {def?.name ?? 'Item'}
         </span>
         <span className="mr-2 hidden sm:inline text-xs font-semibold text-[#6C7B6E]">
-          Drag selected item to move
+          Drag to move • Twist 2 fingers to turn
         </span>
 
         <button

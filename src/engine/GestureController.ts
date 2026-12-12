@@ -6,6 +6,10 @@ export interface GestureCallbacks {
   onSingleUp: (clientX: number, clientY: number, wasClick: boolean) => void;
   onHoverMove: (clientX: number, clientY: number) => void;
   onCancelTool: () => void;
+  canTwoFingerRotateObject?: () => boolean;
+  onTwoFingerObjectRotateStart?: () => void;
+  onTwoFingerObjectRotateDelta?: (deltaRadians: number) => void;
+  onTwoFingerObjectRotateEnd?: () => void;
 }
 
 interface PointerPos {
@@ -47,6 +51,10 @@ export class GestureController {
   private lastTwoCenter: PointerPos | null = null;
   private lastTwoDist = 0;
   private lastTwoAngle = 0;
+  private twoStartCenter: PointerPos = { x: 0, y: 0 };
+  private twoStartDist = 0;
+  private twoAccumAngle = 0;
+  private twoFingerMode: 'undecided' | 'camera' | 'object_rotate' = 'camera';
 
   constructor(
     domElement: HTMLElement,
@@ -184,7 +192,11 @@ export class GestureController {
     }
 
     if (this.pointers.size < 2) {
+      if (this.twoFingerMode === 'object_rotate') {
+        this.callbacks.onTwoFingerObjectRotateEnd?.();
+      }
       this.lastTwoCenter = null;
+      this.twoFingerMode = 'camera';
     }
 
     if (e.pointerId === this.activeSingleId) {
@@ -210,9 +222,18 @@ export class GestureController {
     const pts = Array.from(this.pointers.values());
     if (pts.length < 2) return;
     const [a, b] = pts;
-    this.lastTwoCenter = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
-    this.lastTwoDist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
-    this.lastTwoAngle = Math.atan2(b.y - a.y, b.x - a.x);
+    const center = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+    const dist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+
+    this.lastTwoCenter = center;
+    this.lastTwoDist = dist;
+    this.lastTwoAngle = angle;
+
+    this.twoStartCenter = center;
+    this.twoStartDist = dist;
+    this.twoAccumAngle = 0;
+    this.twoFingerMode = this.callbacks.canTwoFingerRotateObject?.() ? 'undecided' : 'camera';
   }
 
   private handleTwoFingerMove(): void {
@@ -226,17 +247,44 @@ export class GestureController {
     if (this.lastTwoCenter) {
       const dcx = center.x - this.lastTwoCenter.x;
       const dcy = center.y - this.lastTwoCenter.y;
-      // Vertical 2-finger drag tilts pitch, horizontal pans gently, pinch zooms, twist rotates!
-      this.orbitBy(0, dcy * 0.85);
-      this.panBy(dcx * 0.7, 0);
-
-      const pinchRatio = this.lastTwoDist / dist;
-      this.zoomBy(pinchRatio);
 
       let dAngle = angle - this.lastTwoAngle;
       while (dAngle > Math.PI) dAngle -= Math.PI * 2;
       while (dAngle < -Math.PI) dAngle += Math.PI * 2;
-      this.targetTheta += dAngle * 1.15;
+      this.twoAccumAngle += dAngle;
+
+      if (this.twoFingerMode === 'undecided') {
+        const pinchRatioChange =
+          Math.abs(dist - this.twoStartDist) / Math.max(40, this.twoStartDist);
+        const centerShift = Math.hypot(
+          center.x - this.twoStartCenter.x,
+          center.y - this.twoStartCenter.y
+        );
+
+        if (Math.abs(this.twoAccumAngle) >= 0.085) {
+          // Clear 2-finger twist while an object is selected -> rotate the object!
+          this.twoFingerMode = 'object_rotate';
+          this.callbacks.onTwoFingerObjectRotateStart?.();
+          this.callbacks.onTwoFingerObjectRotateDelta?.(-this.twoAccumAngle);
+        } else if (pinchRatioChange >= 0.13 || centerShift >= 26) {
+          // Clear pinch-zoom or pan/tilt -> control camera as usual
+          this.twoFingerMode = 'camera';
+        }
+      } else if (this.twoFingerMode === 'object_rotate') {
+        // Clockwise twist on screen (dAngle > 0) turns Three.js Y rotation clockwise (-dAngle)
+        this.callbacks.onTwoFingerObjectRotateDelta?.(-dAngle);
+      }
+
+      if (this.twoFingerMode === 'camera') {
+        // Vertical 2-finger drag tilts pitch, horizontal pans gently, pinch zooms, twist rotates!
+        this.orbitBy(0, dcy * 0.85);
+        this.panBy(dcx * 0.7, 0);
+
+        const pinchRatio = this.lastTwoDist / dist;
+        this.zoomBy(pinchRatio);
+
+        this.targetTheta += dAngle * 1.15;
+      }
     }
 
     this.lastTwoCenter = center;

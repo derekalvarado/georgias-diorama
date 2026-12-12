@@ -30,10 +30,13 @@ export class DioramaEngine {
   private liveObjects = new Map<string, LiveObjectEntry>();
 
   private brushRing: THREE.Mesh;
+  private selectionGizmo: THREE.Group;
   private selectionRing: THREE.Mesh;
+  private rotateHandleHitbox: THREE.Mesh;
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
   private fallbackPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   // Active tool drag state
   private isSculptingOrPainting = false;
@@ -43,6 +46,11 @@ export class DioramaEngine {
   private dragStartClient = new THREE.Vector2();
   private dragMovedBeyondThreshold = false;
   private dragRecordedHistory = false;
+  private rotatingObjectId: string | null = null;
+  private rotatePlaneY = 0;
+  private rotateStartObjAngle = 0;
+  private rotateStartPointerAngle = 0;
+  private rotateRecordedHistory = false;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -93,14 +101,17 @@ export class DioramaEngine {
     this.scene.add(this.waterSystem.group);
     this.scene.add(this.objectsGroup);
 
-    // 4. Tactile Brush Ring & Selection Halo
+    // 4. Tactile Brush Ring & Selection Halo + Rotate Handle
     this.brushRing = this.createRingIndicator('#FAF7F0', 1.0);
     this.brushRing.visible = false;
     this.scene.add(this.brushRing);
 
-    this.selectionRing = this.createRingIndicator('#E89B3C', 0.72);
-    this.selectionRing.visible = false;
-    this.scene.add(this.selectionRing);
+    const gizmo = this.createSelectionGizmo();
+    this.selectionGizmo = gizmo.group;
+    this.selectionRing = gizmo.ring;
+    this.rotateHandleHitbox = gizmo.handleHitbox;
+    this.selectionGizmo.visible = false;
+    this.scene.add(this.selectionGizmo);
 
     // 5. Multi-touch iPad & Desktop Gesture Controller
     this.gestures = new GestureController(this.renderer.domElement, this.camera, {
@@ -109,6 +120,9 @@ export class DioramaEngine {
       onSingleUp: this.handleSingleUp,
       onHoverMove: this.handleHoverMove,
       onCancelTool: this.handleCancelTool,
+      canTwoFingerRotateObject: this.canTwoFingerRotateObject,
+      onTwoFingerObjectRotateStart: this.handleTwoFingerRotateStart,
+      onTwoFingerObjectRotateDelta: this.handleTwoFingerRotateDelta,
     });
 
     // 6. Sync initial diorama state
@@ -155,6 +169,61 @@ export class DioramaEngine {
     return mesh;
   }
 
+  private createSelectionGizmo(): {
+    group: THREE.Group;
+    ring: THREE.Mesh;
+    handleHitbox: THREE.Mesh;
+  } {
+    const group = new THREE.Group();
+    const ring = this.createRingIndicator('#E89B3C', 0.74);
+    group.add(ring);
+
+    // Stem connecting selection ring to the grab-and-spin handle orb
+    const stemGeo = new THREE.PlaneGeometry(0.08, 0.38);
+    stemGeo.rotateX(-Math.PI / 2);
+    const stemMat = new THREE.MeshBasicMaterial({
+      color: '#E89B3C',
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    const stem = new THREE.Mesh(stemGeo, stemMat);
+    stem.position.set(0, 0, 0.91);
+    stem.renderOrder = 10;
+    group.add(stem);
+
+    // Outer amber ring + cream knob for tactile 1-finger rotation
+    const knobRing = this.createRingIndicator('#E89B3C', 0.21);
+    knobRing.position.set(0, 0.01, 1.15);
+    knobRing.renderOrder = 11;
+    group.add(knobRing);
+
+    const knobGeo = new THREE.SphereGeometry(0.14, 16, 12);
+    const knobMat = new THREE.MeshBasicMaterial({
+      color: '#FFF7E6',
+      depthTest: false,
+    });
+    const knob = new THREE.Mesh(knobGeo, knobMat);
+    knob.position.set(0, 0.04, 1.15);
+    knob.renderOrder = 12;
+    group.add(knob);
+
+    // Generous invisible touch hitbox so kids' fingers grab the rotate knob easily on iPad
+    const hitGeo = new THREE.SphereGeometry(0.4, 10, 8);
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const handleHitbox = new THREE.Mesh(hitGeo, hitMat);
+    handleHitbox.position.set(0, 0.05, 1.15);
+    group.add(handleHitbox);
+
+    return { group, ring, handleHitbox };
+  }
+
   private handleResize(): void {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
@@ -171,14 +240,14 @@ export class DioramaEngine {
   /** Captures a clean PNG postcard or compact JPEG thumbnail without tool gizmos */
   public captureImage(format: 'png' | 'jpeg' = 'png', maxWidth = 1280): string {
     const prevBrush = this.brushRing.visible;
-    const prevSel = this.selectionRing.visible;
+    const prevSel = this.selectionGizmo.visible;
     this.brushRing.visible = false;
-    this.selectionRing.visible = false;
+    this.selectionGizmo.visible = false;
 
     this.renderer.render(this.scene, this.camera);
 
     this.brushRing.visible = prevBrush;
-    this.selectionRing.visible = prevSel;
+    this.selectionGizmo.visible = prevSel;
 
     const src = this.renderer.domElement;
     if (src.width <= maxWidth && format === 'png') {
@@ -276,22 +345,46 @@ export class DioramaEngine {
   private updateSelectionRing(): void {
     const { selectedObjectId } = useDioramaStore.getState();
     if (!selectedObjectId) {
-      this.selectionRing.visible = false;
+      this.selectionGizmo.visible = false;
       return;
     }
     const entry = this.liveObjects.get(selectedObjectId);
     if (!entry) {
-      this.selectionRing.visible = false;
+      this.selectionGizmo.visible = false;
       return;
     }
-    this.selectionRing.visible = true;
-    this.selectionRing.position.set(
+    this.selectionGizmo.visible = true;
+    this.selectionGizmo.position.set(
       entry.group.position.x,
       entry.group.position.y + 0.06,
       entry.group.position.z
     );
-    const s = Math.max(0.55, entry.data.scale * 0.95);
-    this.selectionRing.scale.setScalar(s);
+    this.selectionGizmo.rotation.y = entry.data.rotation;
+    const s = Math.max(0.65, entry.data.scale * 0.95);
+    this.selectionGizmo.scale.setScalar(s);
+  }
+
+  private raycastHorizontalPlane(clientX: number, clientY: number, planeY: number): THREE.Vector3 | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    this.dragPlane.set(new THREE.Vector3(0, 1, 0), -planeY);
+    const pt = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.dragPlane, pt) ? pt : null;
+  }
+
+  private raycastRotateHandle(clientX: number, clientY: number): boolean {
+    if (!this.selectionGizmo.visible) return false;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    return this.raycaster.intersectObject(this.rotateHandleHitbox, false).length > 0;
   }
 
   private raycastTerrain(clientX: number, clientY: number): THREE.Vector3 | null {
@@ -409,15 +502,32 @@ export class DioramaEngine {
       return 'tool';
     }
 
-    // Only drag an object that is ALREADY selected (prevents accidental moves when rotating the map)
+    // Only manipulate an object that is ALREADY selected (prevents accidental moves when rotating the map)
     if (
       state.selectedObjectId &&
       (state.toolMode === 'view' || state.toolMode === 'light' || state.toolMode === 'build')
     ) {
+      const existing = state.placedObjects.find((o) => o.id === state.selectedObjectId);
+      const entry = this.liveObjects.get(state.selectedObjectId);
+
+      // 1. Check the golden 3D rotate handle knob first for effortless 1-finger turning
+      if (existing && entry && this.raycastRotateHandle(clientX, clientY)) {
+        const planeY = entry.group.position.y;
+        const pt = this.raycastHorizontalPlane(clientX, clientY, planeY);
+        if (pt) {
+          this.rotatingObjectId = existing.id;
+          this.rotatePlaneY = planeY;
+          this.rotateStartObjAngle = existing.rotation;
+          this.rotateStartPointerAngle = Math.atan2(pt.x - existing.x, pt.z - existing.z);
+          this.rotateRecordedHistory = false;
+          return 'tool';
+        }
+      }
+
+      // 2. Otherwise check dragging directly on the selected object to move it
       const hitObjectId = this.raycastPlacedObject(clientX, clientY);
       if (hitObjectId && hitObjectId === state.selectedObjectId) {
         const pt = this.raycastTerrain(clientX, clientY);
-        const existing = state.placedObjects.find((o) => o.id === hitObjectId);
         if (existing && pt) {
           this.draggingObjectId = hitObjectId;
           this.dragOffset.set(existing.x - pt.x, 0, existing.z - pt.z);
@@ -443,6 +553,20 @@ export class DioramaEngine {
       const pt = this.raycastTerrain(clientX, clientY);
       this.updateBrushRingAt(pt);
       if (pt) this.applyStrokeAt(pt);
+      return;
+    }
+
+    if (this.rotatingObjectId) {
+      const existing = state.placedObjects.find((o) => o.id === this.rotatingObjectId);
+      const pt = this.raycastHorizontalPlane(clientX, clientY, this.rotatePlaneY);
+      if (!existing || !pt) return;
+      if (!this.rotateRecordedHistory) {
+        state.pushHistorySnapshot();
+        this.rotateRecordedHistory = true;
+      }
+      const curPointerAngle = Math.atan2(pt.x - existing.x, pt.z - existing.z);
+      const delta = curPointerAngle - this.rotateStartPointerAngle;
+      state.updatePlacedObject(this.rotatingObjectId, { rotation: this.rotateStartObjAngle + delta }, false);
       return;
     }
 
@@ -478,6 +602,12 @@ export class DioramaEngine {
 
     if (this.isSculptingOrPainting) {
       this.isSculptingOrPainting = false;
+      return;
+    }
+
+    if (this.rotatingObjectId) {
+      this.rotatingObjectId = null;
+      this.rotateRecordedHistory = false;
       return;
     }
 
@@ -532,6 +662,34 @@ export class DioramaEngine {
     this.draggingObjectId = null;
     this.dragMovedBeyondThreshold = false;
     this.dragRecordedHistory = false;
+    this.rotatingObjectId = null;
+    this.rotateRecordedHistory = false;
+  };
+
+  private canTwoFingerRotateObject = (): boolean => {
+    const state = useDioramaStore.getState();
+    return Boolean(
+      state.selectedObjectId &&
+        (state.toolMode === 'view' || state.toolMode === 'light' || state.toolMode === 'build')
+    );
+  };
+
+  private handleTwoFingerRotateStart = (): void => {
+    const state = useDioramaStore.getState();
+    if (!state.selectedObjectId) return;
+    state.pushHistorySnapshot();
+  };
+
+  private handleTwoFingerRotateDelta = (deltaRadians: number): void => {
+    const state = useDioramaStore.getState();
+    if (!state.selectedObjectId) return;
+    const existing = state.placedObjects.find((o) => o.id === state.selectedObjectId);
+    if (!existing) return;
+    state.updatePlacedObject(
+      existing.id,
+      { rotation: existing.rotation + deltaRadians },
+      false
+    );
   };
 
   private startLoop(): void {
@@ -569,12 +727,9 @@ export class DioramaEngine {
         );
       }
 
-      if (this.selectionRing.visible) {
-        const pulse = 1 + Math.sin(this.elapsedTime * 4.0) * 0.05;
-        const selEntry = state.selectedObjectId ? this.liveObjects.get(state.selectedObjectId) : null;
-        if (selEntry) {
-          this.selectionRing.scale.setScalar(Math.max(0.55, selEntry.data.scale * 0.95) * pulse);
-        }
+      if (this.selectionGizmo.visible) {
+        const pulse = 1 + Math.sin(this.elapsedTime * 4.0) * 0.045;
+        this.selectionRing.scale.setScalar(pulse);
       }
 
       this.renderer.render(this.scene, this.camera);

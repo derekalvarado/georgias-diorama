@@ -183,7 +183,10 @@ export class TerrainSystem {
           '#include <map_fragment>',
           `
           vec2 tileUv = vDioramaUv * 4.5;
-          vec4 splat = texture2D(uSplatMap, vDioramaUv);
+          // PlaneGeometry rotated -90° around X maps gz=0 (-Z) to uv.y=1 and gz=GRID_SIZE-1 (+Z) to uv.y=0,
+          // while DataTexture (flipY=false) stores row 0 (gz=0) at v=0. Flip V and align to 65x65 texel centers.
+          vec2 splatUv = (vec2(vDioramaUv.x, 1.0 - vDioramaUv.y) * ${GRID_SIZE - 1}.0 + 0.5) / ${GRID_SIZE}.0;
+          vec4 splat = texture2D(uSplatMap, splatUv);
           float wSum = max(0.001, splat.r + splat.g + splat.b + splat.a);
           splat /= wSum;
 
