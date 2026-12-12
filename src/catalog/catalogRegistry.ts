@@ -16,10 +16,16 @@ import {
   animateLanternBridge,
   buildCampfire,
   buildLanternBridge,
-  buildMossyBoulder,
   buildMossyLog,
   buildSteppingStones,
 } from './builders/propBuilders';
+import {
+  buildBoulderPile,
+  buildBrookPebbles,
+  buildCraggySpires,
+  buildMossyBoulder,
+  buildSlateLedge,
+} from './builders/rockBuilders';
 import {
   animateBunny,
   animateDeer,
@@ -141,6 +147,38 @@ export const WOODLAND_CATALOG_PACK: CatalogPack = {
       packId: 'woodland',
       defaultScale: 1.0,
       build: buildMossyBoulder,
+    },
+    {
+      id: 'boulder_pile',
+      name: 'Boulder Pile',
+      category: 'props',
+      packId: 'woodland',
+      defaultScale: 1.0,
+      build: buildBoulderPile,
+    },
+    {
+      id: 'craggy_spires',
+      name: 'Craggy Spires',
+      category: 'props',
+      packId: 'woodland',
+      defaultScale: 1.0,
+      build: buildCraggySpires,
+    },
+    {
+      id: 'slate_ledge',
+      name: 'Rocky Ledge',
+      category: 'props',
+      packId: 'woodland',
+      defaultScale: 1.0,
+      build: buildSlateLedge,
+    },
+    {
+      id: 'brook_pebbles',
+      name: 'Brook Pebbles',
+      category: 'props',
+      packId: 'woodland',
+      defaultScale: 1.0,
+      build: buildBrookPebbles,
     },
     {
       id: 'stepping_stones',

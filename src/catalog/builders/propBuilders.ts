@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getPBRTextures } from '../../engine/textures/painterlyTextures';
 import { mulberry32 } from '../../engine/textures/noise';
+import { makeFacetedRock } from './rockBuilders';
 
 function enableShadows(group: THREE.Object3D): void {
   group.traverse((obj) => {
@@ -11,78 +12,9 @@ function enableShadows(group: THREE.Object3D): void {
   });
 }
 
-function makeRockGeometry(radius: number, seed: number, squashY = 0.72): THREE.BufferGeometry {
-  const geo = new THREE.DodecahedronGeometry(radius, 2);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    const warp =
-      1 +
-      Math.sin(vx * 3.8 + seed) * 0.11 +
-      Math.cos(vz * 4.2 - seed * 0.7) * 0.1 +
-      Math.sin(vy * 5.0 + seed * 1.3) * 0.07;
-    pos.setXYZ(i, vx * warp, vy * warp * squashY, vz * warp);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-export function buildMossyBoulder(seed: number): THREE.Group {
-  const rng = mulberry32(seed + 801);
-  const root = new THREE.Group();
-  const stoneTex = getPBRTextures('mossy_stone');
-  const mossTex = getPBRTextures('woodland_moss');
-
-  const stoneMat = new THREE.MeshStandardMaterial({
-    map: stoneTex.map,
-    normalMap: stoneTex.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.86,
-  });
-
-  const mossMat = new THREE.MeshStandardMaterial({
-    map: mossTex.map,
-    normalMap: mossTex.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughness: 0.92,
-  });
-
-  const mainRock = new THREE.Mesh(makeRockGeometry(0.48, seed, 0.72), stoneMat);
-  mainRock.position.set(0, 0.24, 0);
-  root.add(mainRock);
-
-  // Soft mossy cap resting on top of boulder
-  const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45),
-    mossMat
-  );
-  cap.scale.set(1.02, 0.55, 0.95);
-  cap.position.set(0.02, 0.38, -0.02);
-  root.add(cap);
-
-  // Companion smaller stone
-  const sideRock = new THREE.Mesh(makeRockGeometry(0.24, seed + 17, 0.7), stoneMat);
-  sideRock.position.set(0.42, 0.12, 0.22);
-  sideRock.rotation.y = rng() * Math.PI;
-  root.add(sideRock);
-
-  enableShadows(root);
-  return root;
-}
-
 export function buildSteppingStones(seed: number): THREE.Group {
   const rng = mulberry32(seed + 855);
   const root = new THREE.Group();
-  const stoneTex = getPBRTextures('mossy_stone');
-  const mat = new THREE.MeshStandardMaterial({
-    color: '#DCD9CE',
-    map: stoneTex.map,
-    normalMap: stoneTex.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughness: 0.72,
-  });
 
   const coords = [
     { x: -0.48, z: -0.14, r: 0.22 },
@@ -93,13 +25,21 @@ export function buildSteppingStones(seed: number): THREE.Group {
 
   for (let i = 0; i < coords.length; i++) {
     const c = coords[i];
-    const stone = new THREE.Mesh(makeRockGeometry(c.r, seed + i * 31, 0.34), mat);
-    stone.position.set(c.x, 0.04, c.z);
+    const stone = makeFacetedRock({
+      radius: c.r,
+      seed: seed + i * 31,
+      stretch: [1.1, 0.42, 1],
+      jitter: 0.1,
+      chisel: 3,
+      mossThreshold: 2,
+      stoneTint: '#F2EEE6',
+      sink: 0.08,
+    });
+    stone.position.set(c.x, 0, c.z);
     stone.rotation.y = rng() * Math.PI * 2;
     root.add(stone);
   }
 
-  enableShadows(root);
   return root;
 }
 
@@ -295,13 +235,8 @@ export function animateLanternBridge(
 export function buildCampfire(seed: number): THREE.Group {
   const rng = mulberry32(seed + 920);
   const root = new THREE.Group();
-  const stoneTex = getPBRTextures('mossy_stone');
   const barkTex = getPBRTextures('wood_bark');
 
-  const stoneMat = new THREE.MeshStandardMaterial({
-    map: stoneTex.map,
-    roughness: 0.88,
-  });
   const logMat = new THREE.MeshStandardMaterial({
     map: barkTex.map,
     roughness: 0.9,
@@ -310,8 +245,16 @@ export function buildCampfire(seed: number): THREE.Group {
   // Ring of 8 hearth stones
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const s = new THREE.Mesh(makeRockGeometry(0.11, seed + i * 9, 0.72), stoneMat);
-    s.position.set(Math.cos(a) * 0.34, 0.06, Math.sin(a) * 0.34);
+    const s = makeFacetedRock({
+      radius: 0.11,
+      seed: seed + i * 9,
+      stretch: [1, 0.8, 0.9],
+      detail: 0,
+      chisel: 2,
+      mossThreshold: 2,
+    });
+    s.position.set(Math.cos(a) * 0.34, 0, Math.sin(a) * 0.34);
+    s.rotation.y = a;
     root.add(s);
   }
 
