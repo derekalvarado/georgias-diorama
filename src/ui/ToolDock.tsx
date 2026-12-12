@@ -174,7 +174,7 @@ export function ToolDock() {
               <span>Power</span>
               <input
                 type="range"
-                min={0.25}
+                min={0.1}
                 max={1}
                 step={0.05}
                 value={brushStrength}

@@ -1,11 +1,11 @@
 import {
+  Check,
   Copy,
   Maximize2,
   Minimize2,
   RotateCcw,
   RotateCw,
   Trash2,
-  X,
 } from 'lucide-react';
 import { getCatalogItem } from '../catalog/catalogRegistry';
 import { useDioramaStore } from '../store/useDioramaStore';
@@ -39,7 +39,7 @@ export function SelectionBar() {
           {def?.name ?? 'Item'}
         </span>
         <span className="mr-2 hidden sm:inline text-xs font-semibold text-[#6C7B6E]">
-          Drag to move
+          Drag selected item to move
         </span>
 
         <button
@@ -100,9 +100,10 @@ export function SelectionBar() {
           type="button"
           onClick={() => setSelectedObjectId(null)}
           aria-label="Done editing item"
-          className="ml-1 flex h-10 w-10 items-center justify-center rounded-xl bg-[#4A8B5C] text-white transition hover:bg-[#3F7B50] active:scale-95"
+          className="ml-1 flex h-10 items-center justify-center gap-1 rounded-xl bg-[#4A8B5C] px-3 text-xs font-bold text-white transition hover:bg-[#3F7B50] active:scale-95"
         >
-          <X className="h-4 w-4" />
+          <Check className="h-4 w-4" />
+          <span>Done</span>
         </button>
       </div>
     </div>

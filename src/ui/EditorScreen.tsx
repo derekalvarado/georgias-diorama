@@ -13,7 +13,9 @@ export function EditorScreen() {
   const worldName = useDioramaStore((s) => s.worldName);
   const isDirty = useDioramaStore((s) => s.isDirty);
 
-  const [toast, setToast] = useState<string | null>('Drag with 2 fingers to spin or zoom');
+  const [toast, setToast] = useState<string | null>(
+    'Drag to rotate • Pinch to zoom • Tap an item to edit'
+  );
 
   // Auto-dismiss initial gesture hint
   useEffect(() => {

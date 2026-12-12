@@ -35,9 +35,12 @@ export class GestureController {
   private curRadius = 18.8;
   private curLook = new THREE.Vector3(0, 0.25, 0);
 
+  private static readonly ORBIT_DEADZONE_PX = 6;
+
   private pointers = new Map<number, PointerPos>();
   private activeSingleId: number | null = null;
   private singleMode: 'orbit' | 'tool' | null = null;
+  private orbitEngaged = false;
   private downPos: PointerPos = { x: 0, y: 0 };
   private maxDragDist = 0;
 
@@ -125,11 +128,13 @@ export class GestureController {
       }
       this.activeSingleId = null;
       this.singleMode = null;
+      this.orbitEngaged = false;
       this.initTwoFingerState();
       return;
     }
 
     this.activeSingleId = e.pointerId;
+    this.orbitEngaged = false;
     this.downPos = { x: e.clientX, y: e.clientY };
     this.maxDragDist = 0;
 
@@ -161,6 +166,10 @@ export class GestureController {
       if (dist > this.maxDragDist) this.maxDragDist = dist;
 
       if (this.singleMode === 'orbit') {
+        if (!this.orbitEngaged) {
+          if (dist < GestureController.ORBIT_DEADZONE_PX) return;
+          this.orbitEngaged = true;
+        }
         this.orbitBy(dx, dy);
       } else if (this.singleMode === 'tool') {
         this.callbacks.onSingleMove(e.clientX, e.clientY);
@@ -183,6 +192,7 @@ export class GestureController {
       this.callbacks.onSingleUp(e.clientX, e.clientY, wasClick);
       this.activeSingleId = null;
       this.singleMode = null;
+      this.orbitEngaged = false;
     }
   };
 

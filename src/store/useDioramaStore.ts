@@ -47,7 +47,7 @@ export interface DioramaStoreState {
   sculptBrush: SculptBrush;
   paintChannel: 0 | 1 | 2 | 3;
   brushSize: number; // world radius 0.6..2.4
-  brushStrength: number; // 0.2..1.0
+  brushStrength: number; // 0.1..1.0
 
   buildCategory: CatalogCategory;
   activeCatalogId: string;
@@ -122,7 +122,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   sculptBrush: 'raise',
   paintChannel: 0,
   brushSize: 1.3,
-  brushStrength: 0.62,
+  brushStrength: 0.3,
 
   buildCategory: 'trees',
   activeCatalogId: 'oak_tree',

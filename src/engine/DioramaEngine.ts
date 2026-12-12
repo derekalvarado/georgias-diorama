@@ -40,6 +40,8 @@ export class DioramaEngine {
   private flattenTargetY = 0.25;
   private draggingObjectId: string | null = null;
   private dragOffset = new THREE.Vector3();
+  private dragStartClient = new THREE.Vector2();
+  private dragMovedBeyondThreshold = false;
   private dragRecordedHistory = false;
 
   private rafId: number | null = null;
@@ -407,28 +409,30 @@ export class DioramaEngine {
       return 'tool';
     }
 
-    // Check if tapping/dragging an existing placed object (works in View, Build, and Light modes!)
-    const hitObjectId = this.raycastPlacedObject(clientX, clientY);
-    if (hitObjectId && (state.toolMode === 'view' || state.toolMode === 'light' || hitObjectId === state.selectedObjectId)) {
-      const pt = this.raycastTerrain(clientX, clientY);
-      const existing = state.placedObjects.find((o) => o.id === hitObjectId);
-      if (existing && pt) {
-        state.setSelectedObjectId(hitObjectId);
-        this.draggingObjectId = hitObjectId;
-        this.dragOffset.set(existing.x - pt.x, 0, existing.z - pt.z);
-        this.dragRecordedHistory = false;
-        return 'tool';
+    // Only drag an object that is ALREADY selected (prevents accidental moves when rotating the map)
+    if (
+      state.selectedObjectId &&
+      (state.toolMode === 'view' || state.toolMode === 'light' || state.toolMode === 'build')
+    ) {
+      const hitObjectId = this.raycastPlacedObject(clientX, clientY);
+      if (hitObjectId && hitObjectId === state.selectedObjectId) {
+        const pt = this.raycastTerrain(clientX, clientY);
+        const existing = state.placedObjects.find((o) => o.id === hitObjectId);
+        if (existing && pt) {
+          this.draggingObjectId = hitObjectId;
+          this.dragOffset.set(existing.x - pt.x, 0, existing.z - pt.z);
+          this.dragStartClient.set(clientX, clientY);
+          this.dragMovedBeyondThreshold = false;
+          this.dragRecordedHistory = false;
+          return 'tool';
+        }
       }
     }
 
-    // Build mode: tap ground to place active catalog item
+    // Unselected items, empty ground, or sky in View/Light/Build -> 1-finger drag orbits the map
     if (state.toolMode === 'build') {
-      const pt = this.raycastTerrain(clientX, clientY);
-      if (!pt) return 'orbit';
-      this.updateBrushRingAt(pt);
-      return 'tool';
+      this.brushRing.visible = false;
     }
-
     return 'orbit';
   };
 
@@ -443,6 +447,14 @@ export class DioramaEngine {
     }
 
     if (this.draggingObjectId) {
+      if (!this.dragMovedBeyondThreshold) {
+        const moved = Math.hypot(
+          clientX - this.dragStartClient.x,
+          clientY - this.dragStartClient.y
+        );
+        if (moved < 6) return;
+        this.dragMovedBeyondThreshold = true;
+      }
       const pt = this.raycastTerrain(clientX, clientY);
       if (!pt) return;
       if (!this.dragRecordedHistory) {
@@ -471,6 +483,7 @@ export class DioramaEngine {
 
     if (this.draggingObjectId) {
       this.draggingObjectId = null;
+      this.dragMovedBeyondThreshold = false;
       this.dragRecordedHistory = false;
       return;
     }
@@ -517,6 +530,7 @@ export class DioramaEngine {
   private handleCancelTool = (): void => {
     this.isSculptingOrPainting = false;
     this.draggingObjectId = null;
+    this.dragMovedBeyondThreshold = false;
     this.dragRecordedHistory = false;
   };
 
