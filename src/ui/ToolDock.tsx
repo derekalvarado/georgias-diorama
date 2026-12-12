@@ -6,10 +6,10 @@ import {
   ChevronLeft,
   Droplets,
   Equal,
-  Eye,
   Flower2,
   Lamp,
   Mountain,
+  MousePointer2,
   Paintbrush,
   PawPrint,
   Sparkles,
@@ -25,8 +25,8 @@ import { useDioramaStore } from '../store/useDioramaStore';
 import type { CatalogCategory, SculptBrush, ToolMode } from '../store/types';
 import { useIsSideRailLayout } from './useIsSideRailLayout';
 
-const MODE_BUTTONS: Array<{ id: ToolMode; label: string; icon: typeof Eye }> = [
-  { id: 'view', label: 'View', icon: Eye },
+const MODE_BUTTONS: Array<{ id: ToolMode; label: string; icon: typeof MousePointer2 }> = [
+  { id: 'view', label: 'Move', icon: MousePointer2 },
   { id: 'sculpt', label: 'Sculpt', icon: Mountain },
   { id: 'paint', label: 'Paint', icon: Paintbrush },
   { id: 'build', label: 'Build', icon: Trees },
