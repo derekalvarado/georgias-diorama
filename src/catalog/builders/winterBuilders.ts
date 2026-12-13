@@ -129,6 +129,12 @@ function perpendicular(dir: THREE.Vector3, azimuth: number): THREE.Vector3 {
   return u.multiplyScalar(Math.cos(azimuth)).addScaledVector(v, Math.sin(azimuth));
 }
 
+interface LimbTip {
+  p: THREE.Vector3;
+  d: THREE.Vector3;
+  r: number;
+}
+
 function growLimb(
   ctx: GrowCtx,
   start: THREE.Vector3,
@@ -136,7 +142,7 @@ function growLimb(
   length: number,
   radius: number,
   level: number
-): void {
+): LimbTip {
   const { rng, style } = ctx;
   const segs = level === 0 ? 3 : level >= style.levels ? 1 : 2;
   const minR = 0.006;
@@ -165,7 +171,8 @@ function growLimb(
     d = d.clone();
   }
 
-  if (level >= style.levels) return;
+  const tipNode = nodes[nodes.length - 1];
+  if (level >= style.levels) return tipNode;
 
   const childLevel = level + 1;
   const count = style.children[level] ?? 2;
@@ -203,6 +210,7 @@ function growLimb(
       growLimb(ctx, tip.p, td, length * style.lengthFalloff * 0.8, Math.max(0.006, tip.r * 0.8), childLevel);
     }
   }
+  return tipNode;
 }
 
 function buildBareTree(seed: number, style: BareTreeStyle, barkMat: THREE.Material): THREE.Group {
@@ -213,16 +221,15 @@ function buildBareTree(seed: number, style: BareTreeStyle, barkMat: THREE.Materi
   const trunkTop = new THREE.Vector3((rng() - 0.5) * 0.08, style.trunkHeight, (rng() - 0.5) * 0.08);
   const trunkDir = trunkTop.clone().normalize();
   // Trunk (+ optional leader) as level 0
-  growLimb(ctx, new THREE.Vector3(0, -0.05, 0), trunkDir, style.trunkHeight, style.trunkRadius, 0);
+  const trunkTip = growLimb(ctx, new THREE.Vector3(0, -0.05, 0), trunkDir, style.trunkHeight, style.trunkRadius, 0);
   if (style.leader) {
-    growLimb(
-      ctx,
-      trunkTop.clone().multiplyScalar(0.98),
-      new THREE.Vector3((rng() - 0.5) * 0.15, 1, (rng() - 0.5) * 0.15).normalize(),
-      style.trunkHeight * 0.55,
-      style.trunkRadius * 0.55,
-      1
-    );
+    // The leader continues from wherever the (slightly wandering) trunk actually
+    // ended, at the trunk's tip radius, so the two read as one unbroken stem.
+    const leaderDir = trunkTip.d
+      .clone()
+      .add(new THREE.Vector3((rng() - 0.5) * 0.1, 0.4, (rng() - 0.5) * 0.1))
+      .normalize();
+    growLimb(ctx, trunkTip.p, leaderDir, style.trunkHeight * 0.55, trunkTip.r, 1);
   }
 
   if (style.rootFlare) {
