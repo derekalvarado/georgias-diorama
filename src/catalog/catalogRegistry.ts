@@ -30,10 +30,12 @@ import {
   animateDeer,
   animateDucks,
   animateFox,
+  animateFrog,
   buildBunny,
   buildDeer,
   buildDucks,
   buildFox,
+  buildFrog,
 } from './builders/animalBuilders';
 
 const packRegistry = new Map<string, CatalogPack>();
@@ -246,6 +248,16 @@ export const WOODLAND_CATALOG_PACK: CatalogPack = {
       floatsOnWater: true,
       build: buildDucks,
       animate: animateDucks,
+    },
+    {
+      id: 'frog',
+      name: 'Pond Frog',
+      category: 'animals',
+      packId: 'woodland',
+      defaultScale: 1.0,
+      floatsOnWater: true,
+      build: buildFrog,
+      animate: animateFrog,
     },
   ],
 };
