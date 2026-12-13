@@ -4,6 +4,7 @@ import {
   buildDeerWithStyle,
   buildFoxWithStyle,
 } from './animalBuilders';
+import { cloneModel } from '../models/modelLibrary';
 
 /**
  * Winter animals, built from the same simple spheres, capsules and cones (and the
@@ -170,8 +171,16 @@ export function animateLemming(group: THREE.Group, elapsedTime: number, seed: nu
   }
 }
 
-/** Snowy owl: round white body with soft grey speckles and golden eyes */
+/**
+ * Snowy owl: the Blender-modelled owl (scripts/blender/build_snowy_owl.py). Falls back to the
+ * original procedural owl if the model file has not loaded.
+ */
 export function buildSnowyOwl(seed: number): THREE.Group {
+  return cloneModel('snowy_owl') ?? buildSnowyOwlProcedural(seed);
+}
+
+/** Procedural snowy owl: round white body with soft grey speckles and golden eyes */
+export function buildSnowyOwlProcedural(seed: number): THREE.Group {
   const root = new THREE.Group();
   const white = mat('#F6F6F4', 0.9);
   const speck = mat('#8E8A86', 0.85);
