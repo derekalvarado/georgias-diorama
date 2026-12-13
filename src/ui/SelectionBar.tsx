@@ -57,19 +57,22 @@ export function SelectionBar() {
         isSideRail ? 'bottom-0 safe-bottom' : 'top-[68px]'
       }`}
     >
-      <div className="parchment-surface drawer-enter-up pointer-events-auto flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl px-3.5 py-2">
-        <span className="font-display text-sm font-semibold text-[#2B3A2E]">
+      <div className="storybook-surface drawer-enter-up pointer-events-auto flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl px-3.5 py-2">
+        <span className="font-display text-[15px] font-bold text-[#233832]">
           {def?.name ?? 'Item'}
         </span>
 
-        <span className="hidden h-6 w-px bg-[#DFD3BF] sm:inline-block" aria-hidden="true" />
+        <span
+          className="hidden h-6 border-l-2 border-dashed border-[#DFCCA8] sm:inline-block"
+          aria-hidden="true"
+        />
 
         {/* Rotate & Size Sliders */}
         <div className="flex items-center gap-3.5">
-          <label className="flex w-[124px] sm:w-[138px] flex-col gap-1 text-[11px] font-bold text-[#5D6E5F]">
+          <label className="flex w-[124px] sm:w-[138px] flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66]">
             <div className="flex items-center justify-between">
               <span>Rotate</span>
-              <span className="tabular-nums text-[#2B3A2E]">{rotationDeg}°</span>
+              <span className="tabular-nums text-[#233832]">{rotationDeg}°</span>
             </div>
             <input
               type="range"
@@ -87,10 +90,10 @@ export function SelectionBar() {
             />
           </label>
 
-          <label className="flex w-[124px] sm:w-[138px] flex-col gap-1 text-[11px] font-bold text-[#5D6E5F]">
+          <label className="flex w-[124px] sm:w-[138px] flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66]">
             <div className="flex items-center justify-between">
               <span>Size</span>
-              <span className="tabular-nums text-[#2B3A2E]">{Math.round(clampedScale * 100)}%</span>
+              <span className="tabular-nums text-[#233832]">{Math.round(clampedScale * 100)}%</span>
             </div>
             <input
               type="range"
@@ -109,7 +112,10 @@ export function SelectionBar() {
           </label>
         </div>
 
-        <span className="hidden h-6 w-px bg-[#DFD3BF] sm:inline-block" aria-hidden="true" />
+        <span
+          className="hidden h-6 border-l-2 border-dashed border-[#DFCCA8] sm:inline-block"
+          aria-hidden="true"
+        />
 
         {/* Actions */}
         <div className="flex items-center gap-1.5">
@@ -118,7 +124,7 @@ export function SelectionBar() {
             onClick={duplicateSelectedObject}
             aria-label="Copy item"
             title="Duplicate"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E5F2E8] text-[#3B774D] transition hover:bg-[#D5EAD9] active:scale-95"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C6E3CC] bg-[#E5F4E8] text-[#356C41] transition hover:bg-[#D4ECD9] active:scale-95"
           >
             <Copy className="h-4 w-4" />
           </button>
@@ -128,7 +134,7 @@ export function SelectionBar() {
             onClick={deleteSelectedObject}
             aria-label="Remove item"
             title="Remove"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F7E5E5] text-[#C9565B] transition hover:bg-[#F0D1D1] active:scale-95"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F2C7BF] bg-[#FCEAE6] text-[#C44C3B] transition hover:bg-[#F7D7D0] active:scale-95"
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -137,7 +143,7 @@ export function SelectionBar() {
             type="button"
             onClick={() => setSelectedObjectId(null)}
             aria-label="Done editing item"
-            className="flex h-9 items-center justify-center gap-1 rounded-xl bg-[#4A8B5C] px-3 text-xs font-bold text-white transition hover:bg-[#3F7B50] active:scale-95"
+            className="storybook-btn storybook-btn-meadow flex h-9 items-center justify-center gap-1 rounded-xl px-3 text-xs font-extrabold"
           >
             <Check className="h-3.5 w-3.5" />
             <span>Done</span>

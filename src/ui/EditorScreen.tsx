@@ -16,7 +16,7 @@ export function EditorScreen() {
   const setUiHidden = useDioramaStore((s) => s.setUiHidden);
 
   const [toast, setToast] = useState<string | null>(
-    'Drag to rotate • Pinch to zoom • Tap an item to edit'
+    'Drag to turn, pinch to zoom, or tap any item to edit'
   );
 
   // Auto-dismiss initial gesture hint
@@ -117,7 +117,7 @@ export function EditorScreen() {
       {/* Subtle Transient Toast */}
       {!isUiHidden && toast && (
         <div className="pointer-events-none fixed inset-x-0 top-[76px] z-10 flex justify-center px-4">
-          <div className="parchment-surface rounded-full px-4 py-1.5 text-xs font-bold text-[#3C4E40]">
+          <div className="storybook-surface rounded-full px-4 py-1.5 text-xs font-extrabold text-[#233832]">
             {toast}
           </div>
         </div>

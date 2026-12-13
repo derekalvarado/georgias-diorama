@@ -31,8 +31,8 @@ export default defineConfig({
         short_name: 'Diorama',
         description:
           'A cozy 3D storybook diorama builder for iPad — sculpt hills, carve turquoise streams, place woodland trees and animals, and paint with sunlight.',
-        theme_color: '#FAF7F0',
-        background_color: '#E9F2EC',
+        theme_color: '#3D7A68',
+        background_color: '#3D7A68',
         display: 'standalone',
         orientation: 'any',
         scope: base,

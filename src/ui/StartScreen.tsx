@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
+  MoreHorizontal,
   Pencil,
   Play,
   Plus,
-  Sparkles,
   Trash2,
   Trees,
   X,
@@ -14,16 +14,239 @@ import { getBiome, listBiomes } from '../biomes/biomeRegistry';
 import { useDioramaStore } from '../store/useDioramaStore';
 import type { SavedDioramaSummary } from '../store/types';
 
-function formatRelativeTime(timestamp: number): string {
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 7) return `${diffDay}d ago`;
-  return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const POLAROID_TILTS = ['-1.3deg', '1.1deg', '-0.8deg', '1.4deg', '-1.0deg', '0.9deg'];
+
+type TapeVariant = 'mint' | 'butter' | 'sky' | 'coral';
+
+const TAPE_PATTERNS: Array<{
+  variant: TapeVariant;
+  position: 'top-left' | 'top-right' | 'both';
+}> = [
+  { variant: 'mint', position: 'top-left' },
+  { variant: 'butter', position: 'both' },
+  { variant: 'sky', position: 'top-left' },
+  { variant: 'coral', position: 'top-right' },
+];
+
+/** Illustrated parchment ribbon header with tiny wildflowers and a fluttering butterfly */
+function StorybookRibbonTitle() {
+  return (
+    <div className="relative mx-auto flex w-full max-w-[390px] flex-col items-center select-none">
+      {/* Delicate botanical & butterfly flourishes above the ribbon */}
+      <svg
+        viewBox="0 0 380 112"
+        className="w-full overflow-visible drop-shadow-[0_2px_4px_rgba(61,49,30,0.12)]"
+        aria-hidden="true"
+      >
+        {/* Left flower & leaf cluster */}
+        <g transform="translate(22, 16)">
+          <path
+            d="M28 34 C16 28, 10 18, 12 10"
+            fill="none"
+            stroke="#5D8F63"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <ellipse cx="14" cy="24" rx="7" ry="3.5" transform="rotate(-35 14 24)" fill="#7AB372" />
+          <ellipse cx="26" cy="22" rx="6" ry="3.2" transform="rotate(20 26 22)" fill="#65A168" />
+          {/* Little sky flower */}
+          <g transform="translate(10, 14)">
+            <circle cx="0" cy="-4.5" r="3.4" fill="#82C6E2" />
+            <circle cx="4.3" cy="-1.2" r="3.4" fill="#82C6E2" />
+            <circle cx="2.6" cy="3.8" r="3.4" fill="#82C6E2" />
+            <circle cx="-2.6" cy="3.8" r="3.4" fill="#82C6E2" />
+            <circle cx="-4.3" cy="-1.2" r="3.4" fill="#82C6E2" />
+            <circle cx="0" cy="0" r="2.6" fill="#F9CA52" />
+          </g>
+          {/* Little yellow daisy */}
+          <g transform="translate(34, 8)">
+            <circle cx="0" cy="-4.8" r="3.2" fill="#F9CA52" />
+            <circle cx="4.5" cy="-1.4" r="3.2" fill="#F9CA52" />
+            <circle cx="2.8" cy="3.9" r="3.2" fill="#F9CA52" />
+            <circle cx="-2.8" cy="3.9" r="3.2" fill="#F9CA52" />
+            <circle cx="-4.5" cy="-1.4" r="3.2" fill="#F9CA52" />
+            <circle cx="0" cy="0" r="2.5" fill="#E86A58" />
+          </g>
+          {/* Tiny coral bud */}
+          <circle cx="52" cy="12" r="3.3" fill="#E86A58" />
+          <circle cx="62" cy="15" r="2.4" fill="#F29B8B" />
+        </g>
+
+        {/* Right butterfly & berry sprig */}
+        <g transform="translate(292, 10)">
+          <path
+            d="M8 22 C18 14, 28 16, 36 26"
+            fill="none"
+            stroke="#5D8F63"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <ellipse cx="14" cy="14" rx="6" ry="3" transform="rotate(-25 14 14)" fill="#7AB372" />
+          <ellipse cx="28" cy="19" rx="6" ry="3" transform="rotate(28 28 19)" fill="#65A168" />
+          {/* Butterfly */}
+          <g transform="translate(42, 14) rotate(12)">
+            <ellipse cx="-6" cy="-4" rx="6.5" ry="4.5" transform="rotate(-25 -6 -4)" fill="#F9C75E" stroke="#C98A28" strokeWidth="1" />
+            <ellipse cx="6" cy="-4" rx="6.5" ry="4.5" transform="rotate(25 6 -4)" fill="#F9C75E" stroke="#C98A28" strokeWidth="1" />
+            <ellipse cx="-4.5" cy="3.5" rx="4.5" ry="3.2" transform="rotate(20 -4.5 3.5)" fill="#F28C7D" stroke="#C45C4E" strokeWidth="1" />
+            <ellipse cx="4.5" cy="3.5" rx="4.5" ry="3.2" transform="rotate(-20 4.5 3.5)" fill="#F28C7D" stroke="#C45C4E" strokeWidth="1" />
+            <ellipse cx="0" cy="0" rx="1.6" ry="5.5" fill="#463829" />
+          </g>
+        </g>
+
+        {/* Left & Right folded ribbon tails */}
+        <path
+          d="M14 54 L58 46 L52 84 L12 88 L26 71 Z"
+          fill="#ECDCB9"
+          stroke="#B59B72"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M366 54 L322 46 L328 84 L368 88 L354 71 Z"
+          fill="#ECDCB9"
+          stroke="#B59B72"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        {/* Ribbon underside fold triangles */}
+        <path d="M44 76 L58 84 L58 68 Z" fill="#C9B086" />
+        <path d="M336 76 L322 84 L322 68 Z" fill="#C9B086" />
+
+        {/* Main arched parchment banner */}
+        <path
+          d="M40 36 Q190 22 340 36 L336 82 Q190 68 44 82 Z"
+          fill="#F9EDD2"
+          stroke="#B59B72"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        {/* Subtle stitched inner accent */}
+        <path
+          d="M50 42 Q190 29 330 42"
+          fill="none"
+          stroke="#D7C098"
+          strokeWidth="1.2"
+          strokeDasharray="4 4"
+        />
+        <path
+          d="M52 75 Q190 62 328 75"
+          fill="none"
+          stroke="#D7C098"
+          strokeWidth="1.2"
+          strokeDasharray="4 4"
+        />
+
+        {/* Tiny bottom berry & leaf accent */}
+        <g transform="translate(80, 82)">
+          <ellipse cx="0" cy="4" rx="6" ry="2.8" transform="rotate(-18 0 4)" fill="#7AB372" />
+          <ellipse cx="11" cy="7" rx="5.5" ry="2.6" transform="rotate(22 11 7)" fill="#639D65" />
+          <circle cx="19" cy="4" r="3" fill="#E86A58" />
+        </g>
+        <g transform="translate(282, 82)">
+          <ellipse cx="10" cy="5" rx="6" ry="2.8" transform="rotate(15 10 5)" fill="#7AB372" />
+          <circle cx="0" cy="4" r="3.1" fill="#E86A58" />
+          <circle cx="-8" cy="8" r="2.4" fill="#F29B8B" />
+        </g>
+      </svg>
+
+      {/* Crisp accessible H1 centered inside the arched ribbon */}
+      <h1 className="font-display pointer-events-none absolute inset-x-0 top-[35%] text-center text-[23px] font-bold tracking-tight text-[#233832] sm:text-[28px] md:text-[26px] lg:text-[30px]">
+        Georgia&apos;s Diorama
+      </h1>
+    </div>
+  );
+}
+
+/** Tiny hand-drawn green leaf flourish next to "My Worlds" */
+function LeafFlourish() {
+  return (
+    <svg viewBox="0 0 36 28" className="h-6 w-7 shrink-0" aria-hidden="true">
+      <path
+        d="M5 23 C12 17, 19 10, 29 5"
+        fill="none"
+        stroke="#4D8F5B"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <ellipse cx="15" cy="11" rx="7.5" ry="4" transform="rotate(-38 15 11)" fill="#79B472" />
+      <ellipse cx="23" cy="17" rx="6.5" ry="3.5" transform="rotate(24 23 17)" fill="#589B62" />
+    </svg>
+  );
+}
+
+/** Hand-drawn craft scissors + sparkles icon for the "+ Make New" scrapbook card */
+function CraftScissorsIcon() {
+  return (
+    <svg viewBox="0 0 88 68" className="h-14 w-20 text-[#96734A]" aria-hidden="true">
+      {/* Sparkles */}
+      <path
+        d="M66 14 L68.2 20 L74 22 L68.2 24 L66 30 L63.8 24 L58 22 L63.8 20 Z"
+        fill="#E9B243"
+      />
+      <path
+        d="M17 10 L18.5 14 L22.5 15.5 L18.5 17 L17 21 L15.5 17 L11.5 15.5 L15.5 14 Z"
+        fill="#E9B243"
+      />
+      <circle cx="72" cy="40" r="2.2" fill="#E86A58" opacity="0.8" />
+      {/* Scissors */}
+      <g
+        transform="translate(18, 12) rotate(-14 26 24)"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="12" cy="36" r="7.5" fill="#FFF8E7" />
+        <circle cx="28" cy="42" r="7.5" fill="#FFF8E7" />
+        <path d="M18 31 L46 8" />
+        <path d="M26 35 L48 22" />
+        <circle cx="29" cy="25" r="1.8" fill="currentColor" />
+      </g>
+    </svg>
+  );
+}
+
+/** Illustrated mini blank mossy meadow square for the "Fresh Meadow" starter option */
+function BlankMeadowIllustration() {
+  return (
+    <svg viewBox="0 0 180 135" className="h-full w-full" aria-hidden="true">
+      <defs>
+        <linearGradient id="meadowSky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#BFE5F5" />
+          <stop offset="100%" stopColor="#EFF8EE" />
+        </linearGradient>
+      </defs>
+      <rect width="180" height="135" fill="url(#meadowSky)" />
+      {/* Soft clouds */}
+      <g fill="#FFFFFF" opacity="0.88">
+        <ellipse cx="42" cy="28" rx="18" ry="8" />
+        <ellipse cx="52" cy="24" rx="12" ry="7" />
+        <ellipse cx="136" cy="24" rx="16" ry="7" />
+      </g>
+      {/* Isometric diorama cutaway block */}
+      <g transform="translate(90, 74)">
+        {/* Left earth cutaway */}
+        <polygon points="-54,0 0,26 0,48 -54,22" fill="#A67E56" stroke="#7A5A3A" strokeWidth="2" strokeLinejoin="round" />
+        {/* Right earth cutaway */}
+        <polygon points="54,0 0,26 0,48 54,22" fill="#8C6744" stroke="#7A5A3A" strokeWidth="2" strokeLinejoin="round" />
+        {/* Pebbles in cutaway */}
+        <ellipse cx="-26" cy="22" rx="6" ry="3.5" fill="#C4AE94" opacity="0.8" />
+        <ellipse cx="22" cy="26" rx="5" ry="3" fill="#B59F85" opacity="0.75" />
+        {/* Mossy green top */}
+        <polygon points="0,-26 54,0 0,26 -54,0" fill="#77B959" stroke="#4D8F5B" strokeWidth="2" strokeLinejoin="round" />
+        <ellipse cx="-14" cy="-2" rx="18" ry="8" fill="#8ECA69" opacity="0.65" />
+        <ellipse cx="18" cy="4" rx="14" ry="6" fill="#5FA354" opacity="0.45" />
+        {/* Cute tiny flowers & tufts */}
+        <circle cx="-18" cy="-4" r="3" fill="#FFFDF7" />
+        <circle cx="-18" cy="-4" r="1.3" fill="#F7C94C" />
+        <circle cx="14" cy="-8" r="3" fill="#F9CA52" />
+        <circle cx="4" cy="9" r="2.8" fill="#F28C7D" />
+        <path d="M-4,-12 L-2,-17 M-2,-12 L2,-16" stroke="#467E46" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M24,2 L26,-3 M26,2 L29,-2" stroke="#467E46" strokeWidth="1.8" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
 }
 
 export function StartScreen() {
@@ -37,6 +260,8 @@ export function StartScreen() {
 
   const biomes = listBiomes();
   const [selectedBiomeId, setSelectedBiomeId] = useState(biomes[0]?.id ?? 'woodland');
+  const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [menuWorldId, setMenuWorldId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -45,10 +270,33 @@ export function StartScreen() {
   const latestWorld: SavedDioramaSummary | undefined = savedWorlds[0];
   const activeBiome = getBiome(selectedBiomeId);
 
+  // Close open popovers/modals on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsNewModalOpen(false);
+        setMenuWorldId(null);
+        setEditingId(null);
+        setConfirmDeleteId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handlePlayHero = () => {
+    if (latestWorld) {
+      void openSavedWorld(latestWorld.id);
+    } else {
+      startNewWorld('enchanted_brook', selectedBiomeId);
+    }
+  };
+
   const beginRename = (world: SavedDioramaSummary) => {
+    setMenuWorldId(null);
+    setConfirmDeleteId(null);
     setEditingId(world.id);
     setEditingName(world.name);
-    setConfirmDeleteId(null);
   };
 
   const commitRename = async () => {
@@ -57,297 +305,484 @@ export function StartScreen() {
     setEditingId(null);
   };
 
+  const handleCreateFromPreset = (preset: 'enchanted_brook' | 'blank') => {
+    setIsNewModalOpen(false);
+    startNewWorld(preset, selectedBiomeId);
+  };
+
   return (
     <div
-      className="relative h-full w-full overflow-y-auto safe-top safe-bottom safe-x"
-      style={{
-        background:
-          'radial-gradient(circle at 18% 12%, #FCEAD0 0%, rgba(252, 234, 208, 0) 48%), radial-gradient(circle at 85% 18%, #D4EAF1 0%, rgba(212, 234, 241, 0) 52%), linear-gradient(180deg, #F5EFE2 0%, #E7EEE6 100%)',
+      className="bookcloth-surface relative flex h-full w-full items-center justify-center overflow-hidden safe-top safe-bottom safe-x"
+      onClick={() => {
+        if (menuWorldId) {
+          setMenuWorldId(null);
+          setConfirmDeleteId(null);
+        }
       }}
     >
-      <div className="mx-auto flex max-w-5xl flex-col gap-7 py-5 pb-12">
-        {/* Storybook Header */}
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex items-center gap-4">
-            <img
-              src={`${baseUrl}icons/icon-192.png`}
-              alt="Georgia's Diorama miniature emblem"
-              className="h-16 w-16 rounded-2xl border-2 border-[#C9B79C] shadow-md object-cover"
-            />
-            <div>
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#2B3A2E]">
-                Georgia&apos;s Diorama
-              </h1>
-              <p className="mt-0.5 text-sm sm:text-base font-medium text-[#5D6E5F]">
-                Sculpt hills, carve sparkling streams, and bring little worlds to life
-              </p>
-            </div>
-          </div>
+      {/* Subtle stitched hardcover border accent around the cloth cover */}
+      <div
+        className="pointer-events-none absolute inset-2.5 rounded-[28px] border-2 border-dashed border-[#6AA894]/35 sm:inset-3.5"
+        aria-hidden="true"
+      />
 
-          {latestWorld && (
-            <button
-              type="button"
-              onClick={() => openSavedWorld(latestWorld.id)}
-              className="inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-2xl bg-[#4A8B5C] px-5 py-3 text-base font-bold text-[#FAF7F0] shadow-md transition active:scale-[0.98] hover:bg-[#3F7B50]"
-            >
-              <Play className="h-5 w-5 fill-current" />
-              <span>Continue &ldquo;{latestWorld.name}&rdquo;</span>
-            </button>
-          )}
-        </header>
+      {/* Open Picture-Book Shell */}
+      <div className="relative flex h-full max-h-[790px] w-full max-w-[1160px] items-stretch py-2 pr-10 sm:py-3 sm:pr-12 md:py-4 md:pr-14">
+        {/* Stacked paper pages peeking out of the left/right edges */}
+        <div
+          className="pointer-events-none absolute inset-y-3 left-1.5 right-8 rounded-[24px] border border-[#D4C3A3] bg-[#EFE3C8] shadow-[0_18px_42px_rgba(17,41,34,0.45)] sm:inset-y-4 sm:right-10 md:inset-y-5 md:right-12"
+          aria-hidden="true"
+        />
 
-        {/* Create New Diorama Section */}
-        <section className="parchment-surface rounded-3xl p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-xl font-semibold text-[#2B3A2E]">
-                Start a new diorama
-              </h2>
-              <p className="text-sm text-[#5D6E5F]">{activeBiome.tagline}</p>
-            </div>
+        {/* Right-Edge Protruding Fabric Biome Bookmark Tabs */}
+        <div
+          className="absolute right-0 top-[14%] z-20 flex flex-col gap-2.5"
+          role="tablist"
+          aria-label="Diorama worlds"
+        >
+          {biomes.map((b) => {
+            const active = b.id === selectedBiomeId;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedBiomeId(b.id)}
+                title={b.name}
+                className={`bookmark-ribbon flex min-h-[58px] flex-col items-center justify-center gap-0.5 pl-2.5 pr-5 text-[11px] font-extrabold text-[#FFFDF8] shadow-md transition ${
+                  active
+                    ? 'w-[80px] sm:w-[88px] translate-x-0'
+                    : 'w-[70px] sm:w-[76px] opacity-85 hover:opacity-100'
+                }`}
+                style={{
+                  backgroundColor: b.accentColor || '#4D8F5B',
+                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 10px rgba(24,52,44,0.32)',
+                }}
+              >
+                <Trees className="h-4 w-4 shrink-0" />
+                <span className="whitespace-nowrap leading-tight">
+                  {b.name.split(' ').pop()}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-            {/* Extensible Biome Picker — grows automatically as future biomes (like Winter) are added */}
-            <div className="flex flex-wrap items-center gap-2">
-              {biomes.map((b) => {
-                const active = b.id === selectedBiomeId;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSelectedBiomeId(b.id)}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
-                      active
-                        ? 'bg-[#4A8B5C] text-[#FAF7F0] shadow-sm'
-                        : 'bg-[#EFE9DC] text-[#4E5E50] hover:bg-[#E6DEC9]'
-                    }`}
-                  >
-                    <Trees className="h-4 w-4" />
-                    <span>{b.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        {/* Main Open Cotton-Paper Spread */}
+        <div className="storybook-page relative z-10 grid h-full w-full grid-cols-1 overflow-y-auto rounded-[22px] border-2 border-[#D7C4A1] shadow-[0_12px_30px_rgba(20,46,38,0.34)] md:grid-cols-2 md:overflow-hidden">
+          {/* Center Sewn Book Spine (landscape two-page spread) */}
+          <div
+            className="pointer-events-none absolute inset-y-4 left-1/2 z-20 hidden -translate-x-1/2 border-l-2 border-dashed border-[#D3BE97]/75 md:block"
+            aria-hidden="true"
+          />
 
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Showcase Preset Card */}
-            <button
-              type="button"
-              onClick={() => startNewWorld('enchanted_brook', selectedBiomeId)}
-              className="group flex items-center gap-4 rounded-2xl border-2 border-[#D7C9B0] bg-[#FCF9F2] p-4 text-left shadow-sm transition hover:border-[#4A8B5C] hover:shadow-md active:scale-[0.99]"
-            >
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-[#D7C9B0] bg-[#E8F1EB]">
-                <img
-                  src={`${baseUrl}icons/icon-512.png`}
-                  alt="Enchanted Brook starter scene"
-                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F2E8] px-2.5 py-0.5 text-xs font-bold text-[#3C764D]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Ready to customize</span>
-                </div>
-                <h3 className="mt-1.5 font-display text-lg font-semibold text-[#2B3A2E]">
-                  Enchanted Brook
-                </h3>
-                <p className="mt-0.5 text-sm text-[#5D6E5F]">
-                  Starts with a winding stream, lantern bridge, mossy hills, and woodland animals.
-                </p>
-              </div>
-            </button>
+          {/* ==================== LEFT PAGE: HERO & PLAY ==================== */}
+          <section className="book-gutter-left relative flex flex-col items-center justify-center gap-6 px-5 py-5 sm:px-7 sm:py-6 md:px-8 md:py-7">
+            {/* Illustrated Ribbon Banner Title */}
+            <StorybookRibbonTitle />
 
-            {/* Blank Square Card */}
-            <button
-              type="button"
-              onClick={() => startNewWorld('blank', selectedBiomeId)}
-              className="group flex items-center gap-4 rounded-2xl border-2 border-[#D7C9B0] bg-[#FCF9F2] p-4 text-left shadow-sm transition hover:border-[#3E9EB5] hover:shadow-md active:scale-[0.99]"
-            >
-              <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[#B7A689] bg-gradient-to-br from-[#EAF3E5] to-[#DFEEE9] text-[#4A8B5C] transition group-hover:from-[#DFF0DC] group-hover:to-[#D0EAEB]">
-                <Plus className="h-9 w-9 stroke-[2.4]" />
-                <span className="mt-1 text-xs font-bold">Blank</span>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E4F3F6] px-2.5 py-0.5 text-xs font-bold text-[#2F7D91]">
-                  <span>From scratch</span>
-                </div>
-                <h3 className="mt-1.5 font-display text-lg font-semibold text-[#2B3A2E]">
-                  Fresh Meadow Square
-                </h3>
-                <p className="mt-0.5 text-sm text-[#5D6E5F]">
-                  An open mossy square waiting for your own hills, rivers, trails, and creatures.
-                </p>
-              </div>
-            </button>
-          </div>
-        </section>
-
-        {/* Saved Dioramas Gallery */}
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="font-display text-xl font-semibold text-[#2B3A2E]">
-              My saved dioramas
-            </h2>
-            <span className="text-sm font-semibold text-[#5D6E5F]">
-              {savedWorlds.length} {savedWorlds.length === 1 ? 'world' : 'worlds'}
-            </span>
-          </div>
-
-          {!worldsLoaded ? (
-            <div className="parchment-surface rounded-3xl p-8 text-center text-sm font-semibold text-[#5D6E5F]">
-              Opening your diorama shelf...
-            </div>
-          ) : savedWorlds.length === 0 ? (
-            <div className="parchment-surface flex flex-col items-center justify-center rounded-3xl px-6 py-10 text-center">
-              <p className="font-display text-lg font-semibold text-[#2B3A2E]">
-                Your diorama shelf is waiting
-              </p>
-              <p className="mt-1 max-w-md text-sm text-[#5D6E5F]">
-                Tap Enchanted Brook or Fresh Meadow Square above to start building. Everything you make saves automatically right here on your iPad.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {savedWorlds.map((world) => {
-                const biome = getBiome(world.biomeId);
-                const isEditing = editingId === world.id;
-                const isConfirmDelete = confirmDeleteId === world.id;
-
-                return (
-                  <div
-                    key={world.id}
-                    className="parchment-surface flex flex-col overflow-hidden rounded-3xl transition hover:shadow-lg"
-                  >
-                    {/* Thumbnail */}
-                    <button
-                      type="button"
-                      onClick={() => openSavedWorld(world.id)}
-                      className="relative aspect-[16/11] w-full overflow-hidden bg-[#DCE8E0] text-left"
-                    >
-                      {world.thumbnailDataUrl ? (
-                        <img
-                          src={world.thumbnailDataUrl}
-                          alt={world.name}
-                          className="h-full w-full object-cover transition duration-300 hover:scale-[1.03]"
-                        />
-                      ) : (
-                        <img
-                          src={`${baseUrl}icons/icon-512.png`}
-                          alt={world.name}
-                          className="h-full w-full object-cover opacity-85"
-                        />
-                      )}
-                      <span
-                        className="absolute left-3 top-3 rounded-full px-2.5 py-1 text-xs font-bold text-[#FAF7F0] shadow-sm"
-                        style={{ backgroundColor: biome.accentColor }}
-                      >
-                        {biome.name}
-                      </span>
-                    </button>
-
-                    {/* Card Details */}
-                    <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                      <div>
-                        {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={editingName}
-                              onChange={(e) => setEditingName(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitRename();
-                                if (e.key === 'Escape') setEditingId(null);
-                              }}
-                              autoFocus
-                              maxLength={40}
-                              className="w-full rounded-xl border border-[#4A8B5C] bg-white px-2.5 py-1.5 text-sm font-bold text-[#2B3A2E] outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={commitRename}
-                              aria-label="Save name"
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4A8B5C] text-white"
-                            >
-                              <Check className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingId(null)}
-                              aria-label="Cancel rename"
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E8E0D0] text-[#5D6E5F]"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <h3 className="truncate font-display text-lg font-semibold text-[#2B3A2E]">
-                            {world.name}
-                          </h3>
-                        )}
-                        <p className="mt-0.5 text-xs font-semibold text-[#6C7B6E]">
-                          Saved {formatRelativeTime(world.updatedAt)} · {world.objectCount} items
-                        </p>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openSavedWorld(world.id)}
-                          className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#4A8B5C] px-3 py-2 text-sm font-bold text-[#FAF7F0] transition hover:bg-[#3F7B50] active:scale-[0.98]"
-                        >
-                          <Play className="h-4 w-4 fill-current" />
-                          <span>Open</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => beginRename(world)}
-                          aria-label={`Rename ${world.name}`}
-                          className="flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-[#EFE8DA] text-[#3F4F42] transition hover:bg-[#E4DAC7]"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => duplicateWorldInGallery(world.id)}
-                          aria-label={`Duplicate ${world.name}`}
-                          className="flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-[#EFE8DA] text-[#3F4F42] transition hover:bg-[#E4DAC7]"
-                        >
-                          <Copy className="h-4 w-4" />
-                        </button>
-
-                        {isConfirmDelete ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              deleteWorldInGallery(world.id);
-                              setConfirmDeleteId(null);
-                            }}
-                            className="flex h-[42px] items-center gap-1 rounded-xl bg-[#C9565B] px-3 text-xs font-bold text-white"
-                          >
-                            <span>Delete?</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(world.id)}
-                            aria-label={`Delete ${world.name}`}
-                            className="flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-[#F7E7E7] text-[#B84A4F] transition hover:bg-[#F0D5D5]"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+            {/* Scalloped Storybook Hero Diorama Window */}
+            <div className="flex w-full flex-col items-center justify-center">
+              <button
+                type="button"
+                onClick={handlePlayHero}
+                aria-label={latestWorld ? `Open ${latestWorld.name}` : 'Start Enchanted Brook'}
+                className="group relative w-full max-w-[430px] rounded-[34px] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#4D8F5B]/45"
+              >
+                {/* Decorative outer double-rimmed storybook cartouche */}
+                <div className="rounded-[34px] border-2 border-[#D4BC92] bg-[#FFFDF8] p-2.5 shadow-[0_12px_26px_rgba(74,56,30,0.15)] transition duration-200 group-hover:scale-[1.012] group-active:scale-[0.99]">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[24px] border-2 border-[#E7D8B8] bg-[#DCEBE2]">
+                    <img
+                      src={latestWorld?.thumbnailDataUrl || `${baseUrl}icons/icon-512.png`}
+                      alt={latestWorld ? latestWorld.name : 'Enchanted Brook preview'}
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                    />
+                    {/* Soft warm vignette inside storybook window */}
+                    <div
+                      className="pointer-events-none absolute inset-0 rounded-[22px] shadow-[inset_0_0_24px_rgba(35,56,50,0.16)]"
+                      aria-hidden="true"
+                    />
                   </div>
-                );
-              })}
+                </div>
+
+                {/* Little paper caption ribbon tucked neatly onto the bottom edge */}
+                <span className="font-hand absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-[#D4BC92] bg-[#FFFBF1] px-4 py-0.5 text-[18px] leading-snug text-[#233832] shadow-sm">
+                  {latestWorld ? latestWorld.name : 'Enchanted Brook'}
+                </span>
+              </button>
             </div>
-          )}
-        </section>
+
+            {/* Chunky Tactile Action Buttons */}
+            <div className="mt-2 flex w-full max-w-[430px] items-center gap-3.5">
+              <button
+                type="button"
+                onClick={handlePlayHero}
+                className="storybook-btn storybook-btn-coral font-display flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-full px-5 text-xl font-semibold tracking-wide"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                <span>Play</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsNewModalOpen(true)}
+                className="storybook-btn storybook-btn-butter font-display flex min-h-[56px] flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-lg font-semibold"
+              >
+                <Plus className="h-5 w-5 stroke-[2.8]" />
+                <span>New World</span>
+              </button>
+            </div>
+          </section>
+
+          {/* ==================== RIGHT PAGE: MY WORLDS SCRAPBOOK ==================== */}
+          <section className="book-gutter-right relative flex flex-col border-t-2 border-dashed border-[#DECBA8] px-5 py-5 sm:px-7 sm:py-6 md:h-full md:min-h-0 md:border-t-0 md:px-8 md:py-7">
+            {/* Scrapbook Heading */}
+            <div className="mb-4 flex items-center justify-center gap-2">
+              <h2 className="font-display text-2xl font-bold text-[#233832] sm:text-[28px]">
+                My Worlds
+              </h2>
+              <LeafFlourish />
+            </div>
+
+            {/* Scrollable Polaroid Collection */}
+            <div className="no-scrollbar flex-1 overflow-y-auto px-1 pb-4 pt-3">
+              {!worldsLoaded ? (
+                <div className="flex h-full min-h-[240px] items-center justify-center">
+                  <p className="font-hand text-xl text-[#5B6F66]">Opening your storybook...</p>
+                </div>
+              ) : savedWorlds.length === 0 ? (
+                /* Inviting starter Polaroids when no worlds are saved yet */
+                <div className="grid grid-cols-2 gap-5 sm:gap-6">
+                  <button
+                    type="button"
+                    onClick={() => startNewWorld('enchanted_brook', selectedBiomeId)}
+                    className="polaroid-card group relative flex flex-col p-2.5 pb-3 text-center"
+                    style={{ transform: 'rotate(-1.3deg)' }}
+                  >
+                    <span className="washi-tape washi-mint -top-2.5 left-3 -rotate-12" aria-hidden="true" />
+                    <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#DCEBE2]">
+                      <img
+                        src={`${baseUrl}icons/icon-512.png`}
+                        alt="Enchanted Brook"
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                    <span className="font-hand mt-2.5 truncate text-xl leading-tight text-[#233832]">
+                      Enchanted Brook
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => startNewWorld('blank', selectedBiomeId)}
+                    className="polaroid-card group relative flex flex-col p-2.5 pb-3 text-center"
+                    style={{ transform: 'rotate(1.2deg)' }}
+                  >
+                    <span className="washi-tape washi-butter -top-2.5 right-3 rotate-12" aria-hidden="true" />
+                    <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#E5F2EA]">
+                      <BlankMeadowIllustration />
+                    </div>
+                    <span className="font-hand mt-2.5 truncate text-xl leading-tight text-[#233832]">
+                      Fresh Meadow
+                    </span>
+                  </button>
+
+                  <div className="col-span-2 mt-1 rounded-2xl border-2 border-dashed border-[#D7C39E] bg-[#F7ECD4]/75 px-4 py-3 text-center">
+                    <p className="font-hand text-lg text-[#5B6F66]">
+                      Tap a picture to start building — every world you make gets taped right onto this page!
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-5 sm:gap-6">
+                  {savedWorlds.map((world, index) => {
+                    const tilt = POLAROID_TILTS[index % POLAROID_TILTS.length];
+                    const tape = TAPE_PATTERNS[index % TAPE_PATTERNS.length];
+                    const isMenuOpen = menuWorldId === world.id;
+                    const isEditing = editingId === world.id;
+                    const isConfirmDelete = confirmDeleteId === world.id;
+
+                    return (
+                      <div
+                        key={world.id}
+                        className="polaroid-card relative flex flex-col p-2.5 pb-3"
+                        style={{
+                          transform: isMenuOpen || isEditing ? 'rotate(0deg)' : `rotate(${tilt})`,
+                          zIndex: isMenuOpen || isEditing ? 30 : 1,
+                        }}
+                      >
+                        {/* Washi Tape Strips */}
+                        {(tape.position === 'top-left' || tape.position === 'both') && (
+                          <span
+                            className={`washi-tape washi-${tape.variant} -top-2.5 left-2 -rotate-[18deg]`}
+                            aria-hidden="true"
+                          />
+                        )}
+                        {(tape.position === 'top-right' || tape.position === 'both') && (
+                          <span
+                            className={`washi-tape washi-${tape.variant} -top-2.5 right-2 rotate-[18deg]`}
+                            aria-hidden="true"
+                          />
+                        )}
+
+                        {/* Polaroid Picture Button */}
+                        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#DCEBE2]">
+                          <button
+                            type="button"
+                            onClick={() => openSavedWorld(world.id)}
+                            className="group block h-full w-full text-left focus:outline-none"
+                            aria-label={`Open ${world.name}`}
+                          >
+                            <img
+                              src={world.thumbnailDataUrl || `${baseUrl}icons/icon-512.png`}
+                              alt={world.name}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
+                            />
+                          </button>
+
+                          {/* Subtle single corner options button (keeps admin clutter off the card) */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteId(null);
+                              setEditingId(null);
+                              setMenuWorldId((curr) => (curr === world.id ? null : world.id));
+                            }}
+                            aria-label={`Options for ${world.name}`}
+                            aria-expanded={isMenuOpen}
+                            className="absolute right-1.5 top-1.5 flex h-9 w-9 items-center justify-center rounded-full border border-[#DFCCA8] bg-[#FFF8E7]/92 text-[#233832] shadow-sm transition hover:bg-[#FFFDF8] active:scale-95"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {/* Handwritten Polaroid Caption / Inline Rename */}
+                        <div className="mt-2 min-h-[28px] px-0.5 text-center">
+                          {isEditing ? (
+                            <div
+                              className="flex items-center gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="text"
+                                value={editingName}
+                                onChange={(e) => setEditingName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') void commitRename();
+                                  if (e.key === 'Escape') setEditingId(null);
+                                }}
+                                autoFocus
+                                maxLength={36}
+                                aria-label="Rename world"
+                                className="w-full rounded-lg border-2 border-[#4D8F5B] bg-white px-2 py-0.5 text-sm font-bold text-[#233832] outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void commitRename()}
+                                aria-label="Save name"
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4D8F5B] text-white"
+                              >
+                                <Check className="h-4 w-4" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openSavedWorld(world.id)}
+                              className="font-hand w-full truncate text-center text-[17px] leading-snug text-[#233832] hover:text-[#3D7A68]"
+                            >
+                              {world.name}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Compact Stitched Paper Action Popover */}
+                        {isMenuOpen && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="storybook-surface drawer-enter-up absolute right-2 top-12 z-40 flex w-[156px] flex-col gap-1 rounded-2xl p-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => beginRename(world)}
+                              className="flex min-h-[40px] items-center gap-2 rounded-xl bg-[#F4E8CE]/85 px-2.5 py-1.5 text-left text-xs font-extrabold text-[#233832] transition hover:bg-[#EBDCBA]"
+                            >
+                              <Pencil className="h-3.5 w-3.5 text-[#3D7A68]" />
+                              <span>Rename</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuWorldId(null);
+                                void duplicateWorldInGallery(world.id);
+                              }}
+                              className="flex min-h-[40px] items-center gap-2 rounded-xl bg-[#F4E8CE]/85 px-2.5 py-1.5 text-left text-xs font-extrabold text-[#233832] transition hover:bg-[#EBDCBA]"
+                            >
+                              <Copy className="h-3.5 w-3.5 text-[#4D8F5B]" />
+                              <span>Make a copy</span>
+                            </button>
+
+                            {isConfirmDelete ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuWorldId(null);
+                                  setConfirmDeleteId(null);
+                                  void deleteWorldInGallery(world.id);
+                                }}
+                                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#E86A58] px-2.5 py-1.5 text-xs font-extrabold text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Yes, delete</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(world.id)}
+                                className="flex min-h-[40px] items-center gap-2 rounded-xl bg-[#FCEAE6] px-2.5 py-1.5 text-left text-xs font-extrabold text-[#C44C3B] transition hover:bg-[#F8DAD4]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Craft-Paper Dotted "+ Make New" Scrapbook Card */}
+                  <button
+                    type="button"
+                    onClick={() => setIsNewModalOpen(true)}
+                    className="group relative flex min-h-[168px] flex-col items-center justify-center rounded-md border-2 border-dashed border-[#C7AC82] bg-[#F2E3C6]/85 p-3 shadow-[0_4px_12px_rgba(61,49,30,0.09)] transition hover:bg-[#EFE0BF] active:scale-[0.98]"
+                    style={{ transform: 'rotate(1.1deg)' }}
+                  >
+                    <span
+                      className="washi-tape washi-coral -top-2.5 right-2 rotate-[18deg]"
+                      aria-hidden="true"
+                    />
+                    <div className="transition duration-200 group-hover:scale-105">
+                      <CraftScissorsIcon />
+                    </div>
+                    <span className="font-hand mt-1.5 text-[21px] leading-tight text-[#5E482C]">
+                      + Make New
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
       </div>
+
+      {/* ==================== POP-UP NEW WORLD CHOOSER MODAL ==================== */}
+      {isNewModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C382F]/50 p-4 backdrop-blur-[3px]"
+          onClick={() => setIsNewModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-world-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="storybook-surface drawer-enter-up relative w-full max-w-[560px] rounded-[28px] p-5 sm:p-6"
+          >
+            {/* Washi tape top decorative strip */}
+            <span
+              className="washi-tape washi-mint -top-2.5 left-1/2 -translate-x-1/2 -rotate-2"
+              aria-hidden="true"
+            />
+
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="new-world-title"
+                  className="font-display text-2xl font-bold text-[#233832]"
+                >
+                  Start a new world
+                </h2>
+                <p className="text-sm font-semibold text-[#5B6F66]">{activeBiome.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNewModalOpen(false)}
+                aria-label="Close"
+                className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#DFCCA8] bg-[#F4E8CE] text-[#233832] transition hover:bg-[#EADBB9] active:scale-95"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Biome selector shown automatically once 2+ biomes are registered */}
+            {biomes.length > 1 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {biomes.map((b) => {
+                  const active = b.id === selectedBiomeId;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setSelectedBiomeId(b.id)}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border-2 px-3.5 py-1 text-sm font-extrabold transition ${
+                        active
+                          ? 'border-[#356C41] bg-[#4D8F5B] text-[#FFFDF8]'
+                          : 'border-[#DFCCA8] bg-[#F4E8CE] text-[#354B43] hover:bg-[#EADBB9]'
+                      }`}
+                    >
+                      <Trees className="h-4 w-4" />
+                      <span>{b.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Two visual Polaroid starter choices */}
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => handleCreateFromPreset('enchanted_brook')}
+                className="polaroid-card group flex flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
+              >
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#DCEBE2]">
+                  <img
+                    src={`${baseUrl}icons/icon-512.png`}
+                    alt="Enchanted Brook"
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                </div>
+                <span className="font-display mt-2.5 text-lg font-bold text-[#233832]">
+                  Enchanted Brook
+                </span>
+                <span className="text-xs font-semibold text-[#5B6F66]">
+                  Stream, lantern bridge & woodland friends
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCreateFromPreset('blank')}
+                className="polaroid-card group flex flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
+              >
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#E5F2EA]">
+                  <BlankMeadowIllustration />
+                </div>
+                <span className="font-display mt-2.5 text-lg font-bold text-[#233832]">
+                  Fresh Meadow
+                </span>
+                <span className="text-xs font-semibold text-[#5B6F66]">
+                  An open mossy square to build from scratch
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

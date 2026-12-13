@@ -44,7 +44,7 @@ const SCULPT_BRUSHES: Array<{
   { id: 'lower', label: 'Lower', icon: ArrowDown },
   { id: 'smooth', label: 'Smooth', icon: Waves },
   { id: 'flatten', label: 'Level', icon: Equal },
-  { id: 'stream', label: 'Carve Stream', icon: Droplets, accent: '#3E9EB5', spanFull: true },
+  { id: 'stream', label: 'Carve Stream', icon: Droplets, accent: '#42A4BA', spanFull: true },
 ];
 
 const BRUSH_SIZES = [
@@ -145,18 +145,20 @@ export function ToolDock() {
     }
   };
 
-  const getModeAccent = (id: ToolMode): string => {
-    if (id === 'light') return '#E89B3C';
-    if (id === 'paint') return '#2B3A2E';
-    if (id === 'sculpt' && sculptBrush === 'stream') return '#3E9EB5';
-    return '#4A8B5C';
+  const getModeStyle = (id: ToolMode): { bg: string; lip: string } => {
+    if (id === 'view') return { bg: '#3D7A68', lip: '#2A594B' };
+    if (id === 'build') return { bg: '#E86A58', lip: '#C44C3B' };
+    if (id === 'light') return { bg: '#E9A92A', lip: '#C28515' };
+    if (id === 'paint') return { bg: '#233832', lip: '#14241F' };
+    if (id === 'sculpt' && sculptBrush === 'stream') return { bg: '#42A4BA', lip: '#2C7C8E' };
+    return { bg: '#4D8F5B', lip: '#356C41' };
   };
 
   // Compact shared size segmented control
   const renderSizeSelector = () => (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-bold text-[#5D6E5F]">Size</span>
-      <div className="flex items-center gap-1 rounded-xl bg-[#EFE8DA] p-0.5">
+      <span className="text-[11px] font-extrabold text-[#5B6F66]">Size</span>
+      <div className="flex items-center gap-1 rounded-xl bg-[#F4E8CE] p-0.5">
         {BRUSH_SIZES.map((sz) => {
           const active = Math.abs(brushSize - sz.value) < 0.15;
           return (
@@ -166,8 +168,8 @@ export function ToolDock() {
               onClick={() => setBrushSize(sz.value)}
               className={`flex h-7 w-8 items-center justify-center rounded-lg text-[11px] font-extrabold transition ${
                 active
-                  ? 'bg-[#4A8B5C] text-white shadow-xs'
-                  : 'text-[#3B4B3E] hover:bg-[#E5DCC9]'
+                  ? 'bg-[#4D8F5B] text-[#FFFDF8] shadow-[0_2px_0_#356C41]'
+                  : 'text-[#354B43] hover:bg-[#EADBB9]'
               }`}
             >
               {sz.label}
@@ -183,10 +185,10 @@ export function ToolDock() {
     const CloseIcon = isSideRail ? ChevronLeft : ChevronDown;
     return (
       <div className="flex items-center justify-between gap-2 pb-1">
-        <div className="flex items-baseline gap-1.5 min-w-0">
-          <span className="font-display text-sm font-semibold text-[#2B3A2E]">{title}</span>
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <span className="font-display text-[15px] font-bold text-[#233832]">{title}</span>
           {subtitle && (
-            <span className="truncate text-[11px] font-bold text-[#6A796B]">{subtitle}</span>
+            <span className="truncate text-[11px] font-extrabold text-[#5B6F66]">{subtitle}</span>
           )}
         </div>
         <button
@@ -194,7 +196,7 @@ export function ToolDock() {
           onClick={() => setToolDrawerOpen(false)}
           aria-label="Hide tool panel"
           title="Hide panel"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EFE8DA]/90 text-[#455648] transition hover:bg-[#E4DAC7] active:scale-95"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#E4D3B3] bg-[#F4E8CE] text-[#354B43] transition hover:bg-[#EADBB9] active:scale-95"
         >
           <CloseIcon className="h-4 w-4" />
         </button>
@@ -211,9 +213,9 @@ export function ToolDock() {
     if (toolMode === 'sculpt') {
       return (
         <div
-          className={`parchment-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
+          className={`storybook-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
             isSideRail
-              ? 'w-[202px] max-h-[calc(100vh-120px)] overflow-y-auto no-scrollbar'
+              ? 'w-[206px] max-h-[calc(100vh-120px)] overflow-y-auto no-scrollbar'
               : 'w-fit max-w-[calc(100vw-24px)]'
           }`}
         >
@@ -234,14 +236,21 @@ export function ToolDock() {
                   key={b.id}
                   type="button"
                   onClick={() => setSculptBrush(b.id)}
-                  className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition active:scale-95 ${
+                  className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition active:translate-y-[1px] ${
                     isSideRail && b.spanFull ? 'col-span-2' : ''
                   } ${
                     active
-                      ? 'text-white shadow-xs'
-                      : 'bg-[#EFE8DA]/90 text-[#3B4B3E] hover:bg-[#E5DCC9]'
+                      ? 'text-[#FFFDF8]'
+                      : 'bg-[#F4E8CE]/90 text-[#354B43] hover:bg-[#EADBB9]'
                   }`}
-                  style={active ? { backgroundColor: b.accent ?? '#4A8B5C' } : undefined}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: b.accent ?? '#4D8F5B',
+                          boxShadow: `0 2px 0 ${b.accent ? '#2C7C8E' : '#356C41'}`,
+                        }
+                      : undefined
+                  }
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
                   <span>{!isSideRail && b.id === 'stream' ? 'Stream' : b.label}</span>
@@ -251,7 +260,7 @@ export function ToolDock() {
           </div>
 
           <div
-            className={`border-t border-[#DFD3BF]/80 pt-2 ${
+            className={`border-t-2 border-dashed border-[#DFCCA8] pt-2 ${
               isSideRail
                 ? 'flex flex-col gap-2'
                 : 'flex flex-wrap items-center justify-center gap-3'
@@ -260,13 +269,13 @@ export function ToolDock() {
             {renderSizeSelector()}
 
             <label
-              className={`flex flex-col gap-1 text-[11px] font-bold text-[#5D6E5F] ${
+              className={`flex flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66] ${
                 isSideRail ? 'w-full' : 'min-w-[140px] max-w-[190px] flex-1'
               }`}
             >
               <div className="flex justify-between">
                 <span>Power</span>
-                <span className="text-[#2B3A2E]">{Math.round(brushStrength * 100)}%</span>
+                <span className="text-[#233832]">{Math.round(brushStrength * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -286,9 +295,9 @@ export function ToolDock() {
     if (toolMode === 'paint') {
       return (
         <div
-          className={`parchment-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
+          className={`storybook-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
             isSideRail
-              ? 'w-[194px] max-h-[calc(100vh-120px)] overflow-y-auto no-scrollbar'
+              ? 'w-[198px] max-h-[calc(100vh-120px)] overflow-y-auto no-scrollbar'
               : 'w-fit max-w-[calc(100vw-24px)]'
           }`}
         >
@@ -309,10 +318,10 @@ export function ToolDock() {
                   key={layer.id}
                   type="button"
                   onClick={() => setPaintChannel(ch)}
-                  className={`flex min-h-[38px] items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-bold transition active:scale-95 ${
+                  className={`flex min-h-[38px] items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition active:translate-y-[1px] ${
                     active
-                      ? 'bg-[#2B3A2E] text-[#FAF7F0] shadow-xs'
-                      : 'bg-[#EFE8DA]/90 text-[#3B4B3E] hover:bg-[#E5DCC9]'
+                      ? 'bg-[#233832] text-[#FFFDF8] shadow-[0_2px_0_#13221D]'
+                      : 'bg-[#F4E8CE]/90 text-[#354B43] hover:bg-[#EADBB9]'
                   }`}
                 >
                   <span
@@ -325,7 +334,7 @@ export function ToolDock() {
             })}
           </div>
 
-          <div className="border-t border-[#DFD3BF]/80 pt-2">{renderSizeSelector()}</div>
+          <div className="border-t-2 border-dashed border-[#DFCCA8] pt-2">{renderSizeSelector()}</div>
         </div>
       );
     }
@@ -333,16 +342,16 @@ export function ToolDock() {
     if (toolMode === 'build') {
       return (
         <div
-          className={`parchment-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
+          className={`storybook-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
             isSideRail
-              ? 'w-[222px] max-h-[calc(100vh-120px)]'
+              ? 'w-[240px] max-h-[calc(100vh-120px)]'
               : 'w-fit max-w-[calc(100vw-24px)]'
           }`}
         >
           {renderDrawerHeader('Build', activeCategoryDef.label)}
 
           {/* Category Tabs */}
-          <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#EFE8DA]/90 p-1">
+          <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#F4E8CE]/95 p-1">
             {BUILD_CATEGORIES.map((cat) => {
               const Icon = cat.icon;
               const active = buildCategory === cat.id;
@@ -355,8 +364,8 @@ export function ToolDock() {
                   title={cat.label}
                   className={`flex h-9 items-center justify-center rounded-lg transition active:scale-95 ${
                     active
-                      ? 'bg-[#4A8B5C] text-[#FAF7F0] shadow-xs'
-                      : 'text-[#455648] hover:bg-[#E5DCC9]'
+                      ? 'bg-[#E86A58] text-[#FFFDF8] shadow-[0_2px_0_#C44C3B]'
+                      : 'text-[#354B43] hover:bg-[#EADBB9]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -365,7 +374,7 @@ export function ToolDock() {
             })}
           </div>
 
-          {/* Compact 3D Miniature Grid (side rail) or Tight Horizontal Strip (portrait) */}
+          {/* Compact 3D Miniature Sticker Grid (side rail) or Tight Horizontal Strip (portrait) */}
           <div
             className={
               isSideRail
@@ -385,11 +394,11 @@ export function ToolDock() {
                     isSideRail ? 'w-full' : 'w-[84px] shrink-0'
                   } ${
                     active
-                      ? 'border-[#4A8B5C] bg-[#E8F4EB] shadow-xs'
-                      : 'border-transparent bg-[#F5EFE2]/90 hover:bg-[#ECE4D4]'
+                      ? 'border-[#E86A58] bg-[#FEF0EC] shadow-[0_2px_0_rgba(196,76,59,0.28)]'
+                      : 'border-[#E6D7BA] bg-[#FFFDF7] hover:bg-[#F9F0DD]'
                   }`}
                 >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white/65">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-[#FFF8E7]">
                     {thumb ? (
                       <img
                         src={thumb}
@@ -397,10 +406,10 @@ export function ToolDock() {
                         className="h-11 w-11 object-contain drop-shadow-xs"
                       />
                     ) : (
-                      <Trees className="h-5 w-5 text-[#8BA08D]" />
+                      <Trees className="h-5 w-5 text-[#7CA083]" />
                     )}
                   </div>
-                  <span className="w-full truncate text-center text-[11px] font-bold text-[#2B3A2E]">
+                  <span className="w-full truncate text-center text-[10.5px] font-extrabold text-[#233832]">
                     {item.name}
                   </span>
                 </button>
@@ -414,9 +423,9 @@ export function ToolDock() {
     // Light Drawer
     return (
       <div
-        className={`parchment-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
+        className={`storybook-surface pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5 ${animClass} ${
           isSideRail
-            ? 'w-[226px] max-h-[calc(100vh-120px)] overflow-y-auto no-scrollbar'
+            ? 'w-[228px] max-h-[calc(100vh-120px)] overflow-y-auto no-scrollbar'
             : 'w-[min(360px,calc(100vw-24px))]'
         }`}
       >
@@ -431,10 +440,10 @@ export function ToolDock() {
                 key={p.label}
                 type="button"
                 onClick={() => setLighting({ timeOfDay: p.hour })}
-                className={`h-8 rounded-lg px-2 text-xs font-bold transition active:scale-95 ${
+                className={`h-8 rounded-lg px-2 text-xs font-extrabold transition active:translate-y-[1px] ${
                   active
-                    ? 'bg-[#E89B3C] text-white shadow-xs'
-                    : 'bg-[#EFE8DA]/90 text-[#3B4B3E] hover:bg-[#E5DCC9]'
+                    ? 'bg-[#F5C13B] text-[#352911] shadow-[0_2px_0_#C28A14]'
+                    : 'bg-[#F4E8CE]/90 text-[#354B43] hover:bg-[#EADBB9]'
                 }`}
               >
                 {p.label}
@@ -445,10 +454,10 @@ export function ToolDock() {
 
         {/* Sliders */}
         <div className="flex flex-col gap-2 pt-0.5">
-          <label className="flex flex-col gap-1 text-[11px] font-bold text-[#5D6E5F]">
+          <label className="flex flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66]">
             <div className="flex justify-between">
               <span>Time</span>
-              <span className="text-[#2B3A2E]">{Math.floor(lighting.timeOfDay)}:00</span>
+              <span className="text-[#233832]">{Math.floor(lighting.timeOfDay)}:00</span>
             </div>
             <input
               type="range"
@@ -465,10 +474,10 @@ export function ToolDock() {
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px] font-bold text-[#5D6E5F]">
+          <label className="flex flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66]">
             <div className="flex justify-between">
               <span>Sun angle</span>
-              <span className="text-[#2B3A2E]">{Math.round(lighting.sunAzimuth)}°</span>
+              <span className="text-[#233832]">{Math.round(lighting.sunAzimuth)}°</span>
             </div>
             <input
               type="range"
@@ -483,14 +492,14 @@ export function ToolDock() {
         </div>
 
         {/* Magic Atmosphere Toggles */}
-        <div className="grid grid-cols-2 gap-1.5 border-t border-[#DFD3BF]/80 pt-2">
+        <div className="grid grid-cols-2 gap-1.5 border-t-2 border-dashed border-[#DFCCA8] pt-2">
           <button
             type="button"
             onClick={() => setLighting({ sparkles: !lighting.sparkles })}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition active:scale-95 ${
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-extrabold transition active:scale-95 ${
               lighting.sparkles
-                ? 'bg-[#F8E7C8] text-[#9A5D12]'
-                : 'bg-[#EFE8DA]/90 text-[#5D6E5F]'
+                ? 'bg-[#FFF0C2] text-[#9A630E] shadow-[0_2px_0_rgba(209,154,29,0.3)]'
+                : 'bg-[#F4E8CE]/90 text-[#5B6F66]'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
@@ -500,10 +509,10 @@ export function ToolDock() {
           <button
             type="button"
             onClick={() => setLighting({ breeze: !lighting.breeze })}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition active:scale-95 ${
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-extrabold transition active:scale-95 ${
               lighting.breeze
-                ? 'bg-[#E2F2F5] text-[#287285]'
-                : 'bg-[#EFE8DA]/90 text-[#5D6E5F]'
+                ? 'bg-[#DFF2F7] text-[#287285] shadow-[0_2px_0_rgba(66,164,186,0.28)]'
+                : 'bg-[#F4E8CE]/90 text-[#5B6F66]'
             }`}
           >
             <Wind className="h-3.5 w-3.5 shrink-0" />
@@ -517,14 +526,15 @@ export function ToolDock() {
   if (isSideRail) {
     return (
       <div className="pointer-events-none fixed left-0 top-1/2 z-20 flex -translate-y-1/2 items-center gap-2 safe-left">
-        {/* Vertical Studio Tool Rail */}
+        {/* Vertical Storybook Tool Rail */}
         <nav
           aria-label="Diorama tools"
-          className="parchment-surface pointer-events-auto flex flex-col items-center gap-1 rounded-2xl p-1.5"
+          className="storybook-surface pointer-events-auto flex flex-col items-center gap-1 rounded-2xl p-1.5"
         >
           {MODE_BUTTONS.map((m) => {
             const Icon = m.icon;
             const active = toolMode === m.id;
+            const modeStyle = getModeStyle(m.id);
             return (
               <button
                 key={m.id}
@@ -533,10 +543,17 @@ export function ToolDock() {
                 aria-pressed={active}
                 aria-expanded={m.id !== 'view' ? active && isToolDrawerOpen : undefined}
                 title={active && m.id !== 'view' ? `${m.label} (tap to hide/show)` : m.label}
-                className={`relative flex h-[48px] w-[52px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-extrabold leading-none transition active:scale-95 ${
-                  active ? 'text-[#FAF7F0] shadow-sm' : 'text-[#3C4E40] hover:bg-[#EFE8DA]'
+                className={`relative flex h-[48px] w-[52px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-extrabold leading-none transition active:translate-y-[1px] ${
+                  active ? 'text-[#FFFDF8]' : 'text-[#354B43] hover:bg-[#F3E6CC]'
                 }`}
-                style={active ? { backgroundColor: getModeAccent(m.id) } : undefined}
+                style={
+                  active
+                    ? {
+                        backgroundColor: modeStyle.bg,
+                        boxShadow: `0 2.5px 0 ${modeStyle.lip}`,
+                      }
+                    : undefined
+                }
               >
                 <Icon className="h-[18px] w-[18px]" />
                 <span>{m.label}</span>
@@ -564,11 +581,12 @@ export function ToolDock() {
 
       <nav
         aria-label="Diorama tools"
-        className="parchment-surface pointer-events-auto flex items-center gap-1 rounded-2xl p-1"
+        className="storybook-surface pointer-events-auto flex items-center gap-1 rounded-2xl p-1"
       >
         {MODE_BUTTONS.map((m) => {
           const Icon = m.icon;
           const active = toolMode === m.id;
+          const modeStyle = getModeStyle(m.id);
           return (
             <button
               key={m.id}
@@ -576,10 +594,17 @@ export function ToolDock() {
               onClick={() => handleModeTap(m.id)}
               aria-pressed={active}
               aria-expanded={m.id !== 'view' ? active && isToolDrawerOpen : undefined}
-              className={`relative flex h-12 min-w-[58px] flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 text-[11px] font-extrabold leading-none transition active:scale-95 ${
-                active ? 'text-[#FAF7F0] shadow-sm' : 'text-[#3C4E40] hover:bg-[#EFE8DA]'
+              className={`relative flex h-12 min-w-[58px] flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 text-[11px] font-extrabold leading-none transition active:translate-y-[1px] ${
+                active ? 'text-[#FFFDF8]' : 'text-[#354B43] hover:bg-[#F3E6CC]'
               }`}
-              style={active ? { backgroundColor: getModeAccent(m.id) } : undefined}
+              style={
+                active
+                  ? {
+                      backgroundColor: modeStyle.bg,
+                      boxShadow: `0 2.5px 0 ${modeStyle.lip}`,
+                    }
+                  : undefined
+              }
             >
               <Icon className="h-4 w-4" />
               <span>{m.label}</span>

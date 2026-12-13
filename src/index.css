@@ -1,16 +1,40 @@
 @import "tailwindcss";
 
 :root {
-  --parchment: rgba(250, 247, 240, 0.86);
-  --parchment-solid: #faf7f0;
-  --walnut-rim: #c9b79c;
-  --pine-ink: #2b3a2e;
-  --pine-muted: #5d6e5f;
-  --meadow-green: #4a8b5c;
-  --stream-teal: #3e9eb5;
-  --lantern-amber: #e89b3c;
-  --berry-rose: #c9565b;
-  --font-display: 'Fraunces', Georgia, serif;
+  /* Pop-Up Storybook Design System */
+  --bookcloth: #3d7a68;
+  --bookcloth-deep: #2a594b;
+  --bookcloth-light: #4f8e7b;
+
+  --paper: #fff8e7;
+  --paper-bright: #fffdf7;
+  --paper-craft: #f3e6cc;
+  --paper-border: #d9c5a0;
+  --paper-shadow: #c2aa82;
+
+  --ink: #233832;
+  --ink-muted: #5b6f66;
+
+  --berry-coral: #e86a58;
+  --berry-coral-deep: #c44c3b;
+  --buttercup: #f7c94c;
+  --buttercup-deep: #d19a1d;
+  --meadow-green: #4d8f5b;
+  --meadow-green-deep: #366c42;
+  --stream-teal: #42a4ba;
+  --stream-teal-deep: #2c7c8e;
+
+  /* Legacy aliases kept for any references */
+  --parchment: rgba(255, 248, 231, 0.94);
+  --parchment-solid: #fff8e7;
+  --walnut-rim: #d9c5a0;
+  --pine-ink: #233832;
+  --pine-muted: #5b6f66;
+  --lantern-amber: #f2b438;
+  --berry-rose: #e86a58;
+
+  --font-display: 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-hand: 'Patrick Hand', 'Fredoka', cursive, sans-serif;
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -28,7 +52,7 @@ body,
   margin: 0;
   padding: 0;
   font-family: var(--font-sans);
-  color: var(--pine-ink);
+  color: var(--ink);
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
@@ -38,14 +62,205 @@ body,
   font-family: var(--font-display);
 }
 
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+/* Tactile cotton-paper HUD surface (shared across menu modals & in-game controls) */
+.storybook-surface,
 .parchment-surface {
-  background: var(--parchment);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1.5px solid rgba(201, 183, 156, 0.72);
+  background: rgba(255, 248, 231, 0.95);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid #d9c5a0;
   box-shadow:
-    0 8px 28px rgba(43, 58, 46, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    0 3px 0 rgba(190, 166, 126, 0.58),
+    0 10px 24px rgba(35, 56, 50, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+/* Woven cloth hardcover texture for the StartScreen book binding */
+.bookcloth-surface {
+  background-color: #3d7a68;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.035) 0px,
+      rgba(255, 255, 255, 0.035) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(20, 46, 38, 0.06) 0px,
+      rgba(20, 46, 38, 0.06) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(circle at 50% 45%, rgba(112, 179, 158, 0.22) 0%, rgba(28, 63, 53, 0.35) 100%);
+}
+
+/* Soft cotton rag paper spread with warm page tone */
+.storybook-page {
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(180deg, #fffaf0 0%, #fcf2dc 100%);
+}
+
+/* Center stitched book gutter shadow on landscape spreads */
+.book-gutter-left {
+  box-shadow: inset -16px 0 22px -14px rgba(82, 62, 34, 0.26);
+}
+
+.book-gutter-right {
+  box-shadow: inset 16px 0 22px -14px rgba(82, 62, 34, 0.24);
+}
+
+/* Chunky tactile storybook push-buttons with real physical bottom lip */
+.storybook-btn {
+  border-style: solid;
+  border-width: 2px;
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 120ms ease;
+}
+
+.storybook-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.storybook-btn-coral {
+  background: linear-gradient(180deg, #f37f6e 0%, #e4614f 100%);
+  border-color: #c44c3b;
+  color: #fffdf9;
+  box-shadow:
+    0 4px 0 #b84231,
+    0 7px 14px rgba(196, 76, 59, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.storybook-btn-coral:hover:not(:disabled) {
+  filter: brightness(1.03);
+}
+
+.storybook-btn-coral:active:not(:disabled) {
+  box-shadow:
+    0 2px 0 #b84231,
+    0 3px 8px rgba(196, 76, 59, 0.22),
+    inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+
+.storybook-btn-butter {
+  background: linear-gradient(180deg, #ffe074 0%, #f5c13b 100%);
+  border-color: #d49b1e;
+  color: #352911;
+  box-shadow:
+    0 4px 0 #c28a14,
+    0 7px 14px rgba(209, 154, 29, 0.25),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55);
+}
+
+.storybook-btn-butter:hover:not(:disabled) {
+  filter: brightness(1.03);
+}
+
+.storybook-btn-butter:active:not(:disabled) {
+  box-shadow:
+    0 2px 0 #c28a14,
+    0 3px 8px rgba(209, 154, 29, 0.2),
+    inset 0 2px 0 rgba(255, 255, 255, 0.4);
+}
+
+.storybook-btn-meadow {
+  background: linear-gradient(180deg, #60a46e 0%, #488956 100%);
+  border-color: #356c41;
+  color: #fffdf8;
+  box-shadow:
+    0 3px 0 #2e6039,
+    0 5px 12px rgba(53, 108, 65, 0.24),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.32);
+}
+
+.storybook-btn-meadow:active:not(:disabled) {
+  box-shadow:
+    0 1px 0 #2e6039,
+    0 2px 6px rgba(53, 108, 65, 0.2),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Polaroid scrapbook card */
+.polaroid-card {
+  background: #fffdf9;
+  border: 1.5px solid #e6d8be;
+  box-shadow:
+    0 4px 12px rgba(61, 49, 30, 0.13),
+    0 1px 2px rgba(61, 49, 30, 0.08);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
+}
+
+.polaroid-card:hover {
+  box-shadow:
+    0 10px 22px rgba(61, 49, 30, 0.18),
+    0 2px 4px rgba(61, 49, 30, 0.1);
+}
+
+/* Semi-translucent patterned craft washi tape */
+.washi-tape {
+  position: absolute;
+  height: 18px;
+  width: 66px;
+  opacity: 0.86;
+  pointer-events: none;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(60, 48, 28, 0.12);
+}
+
+.washi-mint {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(134, 207, 187, 0.92) 0px,
+    rgba(134, 207, 187, 0.92) 5px,
+    rgba(173, 226, 211, 0.92) 5px,
+    rgba(173, 226, 211, 0.92) 10px
+  );
+}
+
+.washi-butter {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(249, 212, 91, 0.9) 0px,
+    rgba(249, 212, 91, 0.9) 5px,
+    rgba(255, 232, 148, 0.9) 5px,
+    rgba(255, 232, 148, 0.9) 10px
+  );
+}
+
+.washi-sky {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(134, 199, 228, 0.9) 0px,
+    rgba(134, 199, 228, 0.9) 5px,
+    rgba(177, 222, 241, 0.9) 5px,
+    rgba(177, 222, 241, 0.9) 10px
+  );
+}
+
+.washi-coral {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(243, 155, 139, 0.9) 0px,
+    rgba(243, 155, 139, 0.9) 5px,
+    rgba(251, 188, 176, 0.9) 5px,
+    rgba(251, 188, 176, 0.9) 10px
+  );
+}
+
+/* Ribbon bookmark tab protruding from book cover */
+.bookmark-ribbon {
+  clip-path: polygon(0 0, 100% 0, 86% 50%, 100% 100%, 0 100%);
 }
 
 .safe-top {
@@ -106,9 +321,10 @@ body,
 input[type='range'].storybook-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 10px;
+  height: 11px;
   border-radius: 999px;
-  background: rgba(201, 183, 156, 0.45);
+  background: #e9d9bd;
+  border: 1.5px solid #d4be96;
   outline: none;
 }
 
@@ -118,18 +334,33 @@ input[type='range'].storybook-slider::-webkit-slider-thumb {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #faf7f0;
-  border: 3px solid #4a8b5c;
-  box-shadow: 0 2px 8px rgba(43, 58, 46, 0.25);
+  background: #fffdf7;
+  border: 3px solid #4d8f5b;
+  box-shadow:
+    0 2px 0 rgba(54, 108, 66, 0.32),
+    0 3px 8px rgba(35, 56, 50, 0.22);
   cursor: pointer;
 }
 
 input[type='range'].storybook-slider.amber::-webkit-slider-thumb {
-  border-color: #e89b3c;
+  border-color: #e49f24;
+  box-shadow:
+    0 2px 0 rgba(196, 134, 22, 0.35),
+    0 3px 8px rgba(35, 56, 50, 0.22);
 }
 
 input[type='range'].storybook-slider.teal::-webkit-slider-thumb {
-  border-color: #3e9eb5;
+  border-color: #42a4ba;
+  box-shadow:
+    0 2px 0 rgba(44, 124, 142, 0.35),
+    0 3px 8px rgba(35, 56, 50, 0.22);
+}
+
+input[type='range'].storybook-slider.coral::-webkit-slider-thumb {
+  border-color: #e86a58;
+  box-shadow:
+    0 2px 0 rgba(196, 76, 59, 0.35),
+    0 3px 8px rgba(35, 56, 50, 0.22);
 }
 
 /* Subtle horizontal scrollbar hiding for iPad catalog strips */
