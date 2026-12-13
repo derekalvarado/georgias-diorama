@@ -32,10 +32,15 @@ export interface FacetedRockOptions {
   stoneTint?: THREE.ColorRepresentation;
   /** How far the base sinks below y = 0 so it looks settled into the turf */
   sink?: number;
+  /** What sits on the up-facing facets: woodland moss or a fresh snow cap */
+  cap?: RockCap;
 }
+
+export type RockCap = 'moss' | 'snow';
 
 let stoneMaterial: THREE.MeshStandardMaterial | null = null;
 let mossMaterial: THREE.MeshStandardMaterial | null = null;
+let snowMaterial: THREE.MeshStandardMaterial | null = null;
 
 /** Rock materials are shared across every rock so the iPad keeps one shader + texture set. */
 export function getRockMaterials(): [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] {
@@ -62,6 +67,23 @@ export function getRockMaterials(): [THREE.MeshStandardMaterial, THREE.MeshStand
   return [stoneMaterial, mossMaterial];
 }
 
+/** Same faceted stone, but up-facing facets wear a soft snow cap instead of moss. */
+export function getSnowyRockMaterials(): [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] {
+  const [stone] = getRockMaterials();
+  if (!snowMaterial) {
+    const snowTex = getPBRTextures('fresh_snow');
+    snowMaterial = new THREE.MeshStandardMaterial({
+      map: snowTex.map,
+      normalMap: snowTex.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.8,
+      vertexColors: true,
+      flatShading: true,
+    });
+  }
+  return [stone, snowMaterial];
+}
+
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
@@ -81,6 +103,7 @@ export function makeFacetedRockGeometry(opts: FacetedRockOptions): THREE.BufferG
     mossThreshold = 0.62,
     stoneTint = '#FFFFFF',
     sink = 0.06,
+    cap = 'moss',
   } = opts;
   const rng = mulberry32(seed * 7919 + 13);
   const base = new THREE.IcosahedronGeometry(1, detail);
@@ -163,7 +186,10 @@ export function makeFacetedRockGeometry(opts: FacetedRockOptions): THREE.BufferG
     const isMoss = _n.y > mossThreshold + (rng() - 0.5) * 0.18;
     const out = isMoss ? moss : stone;
     const shade = 0.9 + rng() * 0.14;
-    if (isMoss) {
+    if (isMoss && cap === 'snow') {
+      const k = Math.min(1, 0.96 + (shade - 0.9) * 0.3);
+      col.setRGB(k, k, k);
+    } else if (isMoss) {
       col.setRGB(0.92 * shade, 1.0 * shade, 0.82 * shade);
     } else {
       col.copy(tint).multiplyScalar(shade);
@@ -197,13 +223,14 @@ export function makeFacetedRockGeometry(opts: FacetedRockOptions): THREE.BufferG
 }
 
 export function makeFacetedRock(opts: FacetedRockOptions): THREE.Mesh {
-  const mesh = new THREE.Mesh(makeFacetedRockGeometry(opts), getRockMaterials());
+  const materials = opts.cap === 'snow' ? getSnowyRockMaterials() : getRockMaterials();
+  const mesh = new THREE.Mesh(makeFacetedRockGeometry(opts), materials);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
 }
 
-interface RockPlacement extends FacetedRockOptions {
+export interface RockPlacement extends FacetedRockOptions {
   x: number;
   z: number;
   y?: number;
@@ -212,7 +239,7 @@ interface RockPlacement extends FacetedRockOptions {
   tiltZ?: number;
 }
 
-function placeRocks(root: THREE.Group, rocks: RockPlacement[]): void {
+export function placeRocks(root: THREE.Group, rocks: RockPlacement[]): void {
   for (const r of rocks) {
     const mesh = makeFacetedRock(r);
     mesh.position.set(r.x, r.y ?? 0, r.z);

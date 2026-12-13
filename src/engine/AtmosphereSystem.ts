@@ -23,6 +23,8 @@ export class AtmosphereSystem {
   private skyMat: THREE.ShaderMaterial;
   private sparklePoints: THREE.Points;
   private sparkleMat: THREE.ShaderMaterial;
+  private snowPoints: THREE.Points;
+  private snowMat: THREE.ShaderMaterial;
   private biome: BiomeDefinition;
 
   private curSunDir = new THREE.Vector3(0.5, 0.7, 0.5).normalize();
@@ -130,6 +132,82 @@ export class AtmosphereSystem {
     this.sparklePoints = points;
     this.sparkleMat = mat;
     this.group.add(this.sparklePoints);
+
+    // 6. Gentle falling snowflakes for snowy biomes (shares the Sparkles toggle)
+    const snow = this.createSnowSystem();
+    this.snowPoints = snow.points;
+    this.snowMat = snow.mat;
+    this.group.add(this.snowPoints);
+  }
+
+  private createSnowSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
+    const count = 380;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    const speeds = new Float32Array(count);
+    const sizes = new Float32Array(count);
+    const rng = mulberry32(27182);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (rng() - 0.5) * 11.6;
+      positions[i * 3 + 1] = rng() * 6.4;
+      positions[i * 3 + 2] = (rng() - 0.5) * 11.6;
+      phases[i] = rng() * Math.PI * 2;
+      speeds[i] = 0.32 + rng() * 0.36;
+      sizes[i] = 4 + rng() * 5;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uBreeze: { value: 1 },
+        uNightFactor: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aPhase;
+        attribute float aSpeed;
+        attribute float aSize;
+        uniform float uTime;
+        uniform float uBreeze;
+        varying float vAlpha;
+
+        void main() {
+          vec3 pos = position;
+          float fall = uTime * aSpeed;
+          pos.y = mod(pos.y - fall, 6.4) - 0.1;
+          // Lazy flutter, plus a soft sideways drift when the breeze is on
+          pos.x += sin(uTime * 0.8 + aPhase) * 0.18 + uBreeze * sin(uTime * 0.21 + aPhase * 0.3) * 0.35;
+          pos.z += cos(uTime * 0.65 + aPhase * 1.3) * 0.18;
+          pos.x = mod(pos.x + 5.8, 11.6) - 5.8;
+          // Fade in at the top and out near the ground
+          vAlpha = smoothstep(-0.1, 0.4, pos.y) * (1.0 - smoothstep(5.6, 6.3, pos.y));
+          vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+          gl_Position = projectionMatrix * mvPos;
+          gl_PointSize = aSize * (12.0 / max(4.0, -mvPos.z));
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uNightFactor;
+        varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - vec2(0.5));
+          if (d > 0.5) discard;
+          float soft = 1.0 - smoothstep(0.18, 0.5, d);
+          vec3 col = mix(vec3(1.0), vec3(0.78, 0.86, 1.0), uNightFactor * 0.6);
+          gl_FragColor = vec4(col, soft * vAlpha * 0.9);
+        }
+      `,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.renderOrder = 4;
+    points.frustumCulled = false;
+    return { points, mat };
   }
 
   private createSparkleSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
@@ -288,7 +366,12 @@ export class AtmosphereSystem {
     this.skyMat.uniforms.uTime.value = elapsedTime;
 
     // Update sparkles/fireflies
-    this.sparklePoints.visible = settings.sparkles;
+    const snowy = this.biome.particleStyle === 'snowflakes';
+    this.sparklePoints.visible = settings.sparkles && !snowy;
+    this.snowPoints.visible = settings.sparkles && snowy;
+    this.snowMat.uniforms.uTime.value = elapsedTime;
+    this.snowMat.uniforms.uBreeze.value = settings.breeze ? 1 : 0;
+    this.snowMat.uniforms.uNightFactor.value = sample.nightFactor;
     this.sparkleMat.uniforms.uTime.value = elapsedTime;
     this.sparkleMat.uniforms.uNightFactor.value = sample.nightFactor;
 
@@ -308,5 +391,7 @@ export class AtmosphereSystem {
     this.skyMat.dispose();
     this.sparklePoints.geometry.dispose();
     this.sparkleMat.dispose();
+    this.snowPoints.geometry.dispose();
+    this.snowMat.dispose();
   }
 }

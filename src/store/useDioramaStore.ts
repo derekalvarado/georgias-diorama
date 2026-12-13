@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { DEFAULT_BIOME_ID } from '../biomes/biomeRegistry';
+import { DEFAULT_BIOME_ID, getBiome } from '../biomes/biomeRegistry';
+import type { SceneGroupId } from '../biomes/types';
 import {
   cloneTerrainData,
   createId,
@@ -14,7 +15,7 @@ import {
   type TerrainData,
   type ToolMode,
 } from './types';
-import { createBlankPreset, createEnchantedBrookPreset } from './presets';
+import { createEnchantedBrookPreset, getPresetDef, listPresetsForBiome, type PresetDef } from './presets';
 import {
   deleteSavedDiorama,
   duplicateSavedDiorama,
@@ -47,11 +48,16 @@ export interface DioramaStoreState {
   isToolDrawerOpen: boolean;
   isUiHidden: boolean;
   sculptBrush: SculptBrush;
-  paintChannel: 0 | 1 | 2 | 3;
+  /** Global paint channel 0..7 (forest 0..3, winter 4..7) */
+  paintChannel: number;
+  /** Which sub-tab (forest / snow) the Paint picker shows */
+  paintGroup: SceneGroupId;
   brushSize: number; // world radius 0.6..2.4
   brushStrength: number; // 0.1..1.0
 
   buildCategory: CatalogCategory;
+  /** Which sub-tab (forest / snow) the Build picker shows */
+  buildGroup: SceneGroupId;
   activeCatalogId: string;
   selectedObjectId: string | null;
 
@@ -60,7 +66,8 @@ export interface DioramaStoreState {
 
   // Actions
   refreshSavedWorlds: () => Promise<void>;
-  startNewWorld: (preset: 'enchanted_brook' | 'blank', biomeId?: string) => void;
+  /** Starts from a preset id (see PRESET_DEFS); 'enchanted_brook' / 'blank' map onto the biome's own showcase / blank */
+  startNewWorld: (presetId: string, biomeId?: string) => void;
   openSavedWorld: (id: string) => Promise<boolean>;
   saveCurrentWorld: (thumbnailDataUrl?: string | null) => Promise<void>;
   returnToMenu: (thumbnailDataUrl?: string | null) => Promise<void>;
@@ -74,7 +81,9 @@ export interface DioramaStoreState {
   toggleToolDrawer: () => void;
   setUiHidden: (hidden: boolean) => void;
   setSculptBrush: (brush: SculptBrush) => void;
-  setPaintChannel: (ch: 0 | 1 | 2 | 3) => void;
+  setPaintChannel: (ch: number) => void;
+  setPaintGroup: (group: SceneGroupId) => void;
+  setBuildGroup: (group: SceneGroupId) => void;
   setBrushSize: (size: number) => void;
   setBrushStrength: (strength: number) => void;
   setBuildCategory: (cat: CatalogCategory) => void;
@@ -97,6 +106,26 @@ export interface DioramaStoreState {
 }
 
 const initialPreset = createEnchantedBrookPreset(DEFAULT_BIOME_ID);
+
+/** Maps a preset id (or legacy 'enchanted_brook' / 'blank' kind) onto the chosen biome's preset */
+function resolvePreset(presetId: string, biomeId?: string): PresetDef {
+  if (!biomeId) return getPresetDef(presetId);
+  const options = listPresetsForBiome(biomeId);
+  const exact = options.find((p) => p.id === presetId);
+  if (exact) return exact;
+  const kind = presetId === 'blank' || presetId.startsWith('blank') ? 'blank' : 'showcase';
+  return options.find((p) => p.kind === kind) ?? options[0];
+}
+
+/** Pickers open on the sub-tab that matches the world, on that group's first paint layer */
+function groupDefaultsForBiome(biomeId: string) {
+  const biome = getBiome(biomeId);
+  return {
+    paintGroup: biome.group,
+    buildGroup: biome.group,
+    paintChannel: biome.paintChannelOffset,
+  };
+}
 
 function captureSnapshot(terrain: TerrainData, placedObjects: PlacedObject[]): HistorySnapshot {
   return {
@@ -128,10 +157,12 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   isUiHidden: false,
   sculptBrush: 'raise',
   paintChannel: 0,
+  paintGroup: 'forest',
   brushSize: 1.3,
   brushStrength: 0.3,
 
   buildCategory: 'trees',
+  buildGroup: 'forest',
   activeCatalogId: 'oak_tree',
   selectedObjectId: null,
 
@@ -143,16 +174,14 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     set({ savedWorlds: list, worldsLoaded: true });
   },
 
-  startNewWorld: (presetKind, biomeId = DEFAULT_BIOME_ID) => {
-    const preset =
-      presetKind === 'blank'
-        ? createBlankPreset(biomeId)
-        : createEnchantedBrookPreset(biomeId);
+  startNewWorld: (presetId, biomeId) => {
+    const def = resolvePreset(presetId, biomeId);
+    const preset = def.create();
     const count = get().savedWorlds.length + 1;
-    const defaultName =
-      presetKind === 'blank' ? `My Meadow #${count}` : `Enchanted Brook #${count}`;
+    const defaultName = def.defaultName(count);
 
     set((s) => ({
+      ...groupDefaultsForBiome(preset.biomeId),
       screen: 'editor',
       activeWorldId: createId('world'),
       worldName: defaultName,
@@ -178,6 +207,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     if (!rec) return false;
     const terrain = deserializeTerrain(rec.terrain);
     set((s) => ({
+      ...groupDefaultsForBiome(rec.biomeId),
       screen: 'editor',
       activeWorldId: rec.id,
       worldName: rec.name,
@@ -271,6 +301,8 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
 
   setSculptBrush: (sculptBrush) => set({ sculptBrush }),
   setPaintChannel: (paintChannel) => set({ paintChannel }),
+  setPaintGroup: (paintGroup) => set({ paintGroup }),
+  setBuildGroup: (buildGroup) => set({ buildGroup }),
   setBrushSize: (brushSize) => set({ brushSize }),
   setBrushStrength: (brushStrength) => set({ brushStrength }),
   setBuildCategory: (buildCategory) => set({ buildCategory }),

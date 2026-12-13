@@ -1,5 +1,6 @@
 import { getBiome } from '../biomes/biomeRegistry';
 import type { CatalogCategory } from '../store/types';
+import type { SceneGroupId } from '../biomes/types';
 import type { CatalogItemDef, CatalogPack } from './types';
 import {
   animateTreeSway,
@@ -32,11 +33,42 @@ import {
   animateFox,
   animateFrog,
   buildBunny,
+  buildWhiteBunny,
   buildDeer,
   buildDucks,
   buildFox,
   buildFrog,
 } from './builders/animalBuilders';
+import {
+  animateLanternPost,
+  animateLogCabin,
+  animateSnowman,
+  buildBareBirch,
+  buildBareMaple,
+  buildBareOak,
+  buildHollyBush,
+  buildIceCrystals,
+  buildLanternPost,
+  buildLogCabin,
+  buildRedTwigDogwood,
+  buildSled,
+  buildSnowman,
+  buildSnowyBoulder,
+  buildSnowyBoulderPile,
+  buildSnowyLog,
+  buildSnowyShrub,
+} from './builders/winterBuilders';
+import {
+  animateCardinals,
+  animateLemming,
+  animateSnowyOwl,
+  buildArcticFox,
+  buildCardinals,
+  buildLemming,
+  buildReindeer,
+  buildSnowBunny,
+  buildSnowyOwl,
+} from './builders/winterAnimalBuilders';
 
 const packRegistry = new Map<string, CatalogPack>();
 const itemIndex = new Map<string, CatalogItemDef>();
@@ -67,6 +99,18 @@ export function getCatalogItemsForBiome(biomeId: string, category?: CatalogCateg
   return items;
 }
 
+/** Items for one Build sub-tab (forest / snow), across every registered pack */
+export function getCatalogItemsForGroup(group: SceneGroupId, category?: CatalogCategory): CatalogItemDef[] {
+  const items: CatalogItemDef[] = [];
+  for (const pack of packRegistry.values()) {
+    if ((pack.group ?? 'forest') !== group) continue;
+    for (const item of pack.items) {
+      if (!category || item.category === category) items.push(item);
+    }
+  }
+  return items;
+}
+
 export function listAllCatalogItems(): CatalogItemDef[] {
   return Array.from(itemIndex.values());
 }
@@ -76,6 +120,7 @@ export function listAllCatalogItems(): CatalogItemDef[] {
 export const WOODLAND_CATALOG_PACK: CatalogPack = {
   id: 'woodland',
   name: 'Enchanted Woodland',
+  group: 'forest',
   items: [
     // Trees
     {
@@ -240,6 +285,15 @@ export const WOODLAND_CATALOG_PACK: CatalogPack = {
       animate: animateBunny,
     },
     {
+      id: 'white_bunny',
+      name: 'White Bunny',
+      category: 'animals',
+      packId: 'woodland',
+      defaultScale: 1.0,
+      build: buildWhiteBunny,
+      animate: animateBunny,
+    },
+    {
       id: 'ducks',
       name: 'Pond Ducks',
       category: 'animals',
@@ -263,3 +317,55 @@ export const WOODLAND_CATALOG_PACK: CatalogPack = {
 };
 
 registerCatalogPack(WOODLAND_CATALOG_PACK);
+
+// Winter Wonderland pack: bare twiggy trees, frosty shrubs, snowy rocks, cozy props & winter friends.
+export const WINTER_CATALOG_PACK: CatalogPack = {
+  id: 'winter',
+  name: 'Winter Wonderland',
+  group: 'winter',
+  items: [
+    { id: 'bare_oak', name: 'Bare Oak', category: 'trees', packId: 'winter', defaultScale: 1.0, build: buildBareOak },
+    { id: 'bare_birch', name: 'Bare Birch', category: 'trees', packId: 'winter', defaultScale: 1.0, build: buildBareBirch },
+    { id: 'bare_maple', name: 'Bare Maple', category: 'trees', packId: 'winter', defaultScale: 1.0, build: buildBareMaple },
+
+    { id: 'holly_bush', name: 'Holly Bush', category: 'bushes', packId: 'winter', defaultScale: 1.0, build: buildHollyBush },
+    { id: 'snowy_shrub', name: 'Snowy Shrub', category: 'bushes', packId: 'winter', defaultScale: 1.0, build: buildSnowyShrub },
+    { id: 'red_twig_dogwood', name: 'Red Twigs', category: 'bushes', packId: 'winter', defaultScale: 1.0, build: buildRedTwigDogwood },
+
+    { id: 'snowy_boulder', name: 'Snowy Boulder', category: 'props', packId: 'winter', defaultScale: 1.0, build: buildSnowyBoulder },
+    { id: 'snowy_boulder_pile', name: 'Snowy Rock Pile', category: 'props', packId: 'winter', defaultScale: 1.0, build: buildSnowyBoulderPile },
+    { id: 'ice_crystals', name: 'Ice Crystals', category: 'props', packId: 'winter', defaultScale: 1.0, build: buildIceCrystals },
+    { id: 'snowy_log', name: 'Snowy Log', category: 'props', packId: 'winter', defaultScale: 1.0, build: buildSnowyLog },
+    { id: 'snowman', name: 'Snowman', category: 'props', packId: 'winter', defaultScale: 1.0, build: buildSnowman, animate: animateSnowman },
+    {
+      id: 'log_cabin',
+      name: 'Log Cabin',
+      category: 'props',
+      packId: 'winter',
+      defaultScale: 1.0,
+      emitsLightAtNight: true,
+      build: buildLogCabin,
+      animate: animateLogCabin,
+    },
+    {
+      id: 'lantern_post',
+      name: 'Lantern Post',
+      category: 'props',
+      packId: 'winter',
+      defaultScale: 1.0,
+      emitsLightAtNight: true,
+      build: buildLanternPost,
+      animate: animateLanternPost,
+    },
+    { id: 'sled', name: 'Red Sled', category: 'props', packId: 'winter', defaultScale: 1.0, build: buildSled },
+
+    { id: 'snow_bunny', name: 'Snow Bunny', category: 'animals', packId: 'winter', defaultScale: 1.0, build: buildSnowBunny, animate: animateBunny },
+    { id: 'lemming', name: 'Lemming', category: 'animals', packId: 'winter', defaultScale: 1.0, build: buildLemming, animate: animateLemming },
+    { id: 'arctic_fox', name: 'Arctic Fox', category: 'animals', packId: 'winter', defaultScale: 1.0, build: buildArcticFox, animate: animateFox },
+    { id: 'reindeer', name: 'Reindeer', category: 'animals', packId: 'winter', defaultScale: 1.0, build: buildReindeer, animate: animateDeer },
+    { id: 'snowy_owl', name: 'Snowy Owl', category: 'animals', packId: 'winter', defaultScale: 1.0, build: buildSnowyOwl, animate: animateSnowyOwl },
+    { id: 'cardinals', name: 'Cardinals', category: 'animals', packId: 'winter', defaultScale: 1.0, build: buildCardinals, animate: animateCardinals },
+  ],
+};
+
+registerCatalogPack(WINTER_CATALOG_PACK);

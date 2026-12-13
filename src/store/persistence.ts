@@ -33,10 +33,30 @@ export async function listSavedDioramas(): Promise<SavedDioramaSummary[]> {
   return list.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/**
+ * Upgrades older saved records to the current shape. schemaVersion 1 is the
+ * current format; winter paint (paint2) is optional so v1 worlds load untouched.
+ * Records from a newer app version are still opened as best we can and logged.
+ */
+export function migrateRecord(raw: SavedDioramaRecord): SavedDioramaRecord {
+  const version = typeof raw.schemaVersion === 'number' ? raw.schemaVersion : 1;
+  if (version > CURRENT_SCHEMA_VERSION) {
+    console.warn(
+      `World "${raw.name}" was saved by a newer app version (schema ${version}); opening it anyway.`
+    );
+  }
+  return {
+    ...raw,
+    schemaVersion: Math.max(1, Math.min(version, CURRENT_SCHEMA_VERSION)),
+    biomeId: raw.biomeId || 'woodland',
+    placedObjects: Array.isArray(raw.placedObjects) ? raw.placedObjects : [],
+  };
+}
+
 export async function loadDioramaRecord(id: string): Promise<SavedDioramaRecord | null> {
   try {
     const rec = await get<SavedDioramaRecord>(RECORD_PREFIX + id);
-    return rec ?? null;
+    return rec ? migrateRecord(rec) : null;
   } catch {
     return null;
   }

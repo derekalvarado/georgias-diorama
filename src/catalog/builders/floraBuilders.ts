@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getPBRTextures } from '../../engine/textures/painterlyTextures';
 import { mulberry32 } from '../../engine/textures/noise';
 
-function enableShadows(group: THREE.Object3D): void {
+export function enableShadows(group: THREE.Object3D): void {
   group.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       obj.castShadow = true;
@@ -11,7 +11,7 @@ function enableShadows(group: THREE.Object3D): void {
   });
 }
 
-function makeFoliageMat(tintHex: string, roughness = 0.84): THREE.MeshStandardMaterial {
+export function makeFoliageMat(tintHex: string, roughness = 0.84): THREE.MeshStandardMaterial {
   const leafTex = getPBRTextures('foliage_leaf');
   return new THREE.MeshStandardMaterial({
     color: tintHex,
@@ -23,7 +23,7 @@ function makeFoliageMat(tintHex: string, roughness = 0.84): THREE.MeshStandardMa
   });
 }
 
-function makeBarkMat(tintHex = '#FFFFFF'): THREE.MeshStandardMaterial {
+export function makeBarkMat(tintHex = '#FFFFFF'): THREE.MeshStandardMaterial {
   const barkTex = getPBRTextures('wood_bark');
   return new THREE.MeshStandardMaterial({
     color: tintHex,
@@ -35,7 +35,7 @@ function makeBarkMat(tintHex = '#FFFFFF'): THREE.MeshStandardMaterial {
   });
 }
 
-function addOrganicPuff(
+export function addOrganicPuff(
   parent: THREE.Object3D,
   radius: number,
   x: number,

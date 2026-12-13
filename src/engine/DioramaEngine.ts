@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getBiome } from '../biomes/biomeRegistry';
+import { getBiome, getPaintLayer } from '../biomes/biomeRegistry';
 import { getCatalogItem } from '../catalog/catalogRegistry';
 import { useDioramaStore } from '../store/useDioramaStore';
 import { DIORAMA_HALF, type PlacedObject } from '../store/types';
@@ -280,6 +280,11 @@ export class DioramaEngine {
     const def = getCatalogItem(obj.catalogId);
     const groundY = sampleTerrainHeight(terrain.heights, obj.x, obj.z);
 
+    // On a frozen pond everything stands on the ice instead of sinking to the bed
+    if (getBiome(useDioramaStore.getState().biomeId).waterStyle.frozen) {
+      return Math.max(groundY, terrain.waterLevel + 0.01) + obj.yOffset;
+    }
+
     if (def?.floatsOnWater) {
       return Math.max(groundY, terrain.waterLevel - 0.015) + obj.yOffset;
     }
@@ -453,13 +458,23 @@ export class DioramaEngine {
       this.brushRing.scale.setScalar(state.brushSize);
       mat.color.set('#47C5DB');
     } else if (state.toolMode === 'paint') {
-      const biome = getBiome(state.biomeId);
       this.brushRing.scale.setScalar(state.brushSize);
-      mat.color.set(biome.paintLayers[state.paintChannel].swatchHex);
+      mat.color.set(getPaintLayer(state.paintChannel).swatchHex);
     } else {
       this.brushRing.scale.setScalar(state.brushSize);
       mat.color.set('#FAF7F0');
     }
+  }
+
+  /** The world's own ground / bank / bed layers, as global paint channels */
+  private streamPaintChannels(biomeId: string): { ground: number; bank: number; bed: number } {
+    const biome = getBiome(biomeId);
+    const o = biome.paintChannelOffset;
+    return {
+      ground: o + biome.streamPaint.ground,
+      bank: o + biome.streamPaint.bank,
+      bed: o + biome.streamPaint.bed,
+    };
   }
 
   private applyStrokeAt(pt: THREE.Vector3): void {
@@ -473,7 +488,8 @@ export class DioramaEngine {
         state.sculptBrush,
         state.brushSize,
         state.brushStrength,
-        this.flattenTargetY
+        this.flattenTargetY,
+        this.streamPaintChannels(state.biomeId)
       );
     } else if (state.toolMode === 'paint') {
       changed = applyPaintBrush(

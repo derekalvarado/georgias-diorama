@@ -9,13 +9,26 @@ function enableShadows(group: THREE.Object3D): void {
   });
 }
 
+export interface DeerStyle {
+  coatHex: string;
+  bellyHex: string;
+  hoofHex: string;
+  spots: boolean;
+}
+
+const FAWN_STYLE: DeerStyle = { coatHex: '#B87B49', bellyHex: '#EBD9BC', hoofHex: '#463226', spots: true };
+
 // 1. SPOTTED FAWN / DEER
-export function buildDeer(_seed: number): THREE.Group {
+export function buildDeer(seed: number): THREE.Group {
+  return buildDeerWithStyle(seed, FAWN_STYLE);
+}
+
+export function buildDeerWithStyle(_seed: number, style: DeerStyle): THREE.Group {
   const root = new THREE.Group();
 
-  const coatMat = new THREE.MeshStandardMaterial({ color: '#B87B49', roughness: 0.82 });
-  const bellyMat = new THREE.MeshStandardMaterial({ color: '#EBD9BC', roughness: 0.86 });
-  const hoofMat = new THREE.MeshStandardMaterial({ color: '#463226', roughness: 0.72 });
+  const coatMat = new THREE.MeshStandardMaterial({ color: style.coatHex, roughness: 0.82 });
+  const bellyMat = new THREE.MeshStandardMaterial({ color: style.bellyHex, roughness: 0.86 });
+  const hoofMat = new THREE.MeshStandardMaterial({ color: style.hoofHex, roughness: 0.72 });
   const spotMat = new THREE.MeshStandardMaterial({ color: '#F7EDD6', roughness: 0.8 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: '#221814', roughness: 0.2 });
 
@@ -41,7 +54,7 @@ export function buildDeer(_seed: number): THREE.Group {
     [0.11, 0.55, -0.06],
     [-0.06, 0.59, 0.0],
   ];
-  for (const [sx, sy, sz] of spots) {
+  for (const [sx, sy, sz] of style.spots ? spots : []) {
     const sp = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), spotMat);
     sp.scale.set(1.1, 0.5, 1.1);
     sp.position.set(sx, sy, sz);
@@ -120,13 +133,25 @@ export function animateDeer(group: THREE.Group, elapsedTime: number, seed: numbe
   neck.rotation.y = Math.sin(elapsedTime * 0.42 + seed * 1.7) * 0.16;
 }
 
+export interface FoxStyle {
+  furHex: string;
+  creamHex: string;
+  darkHex: string;
+}
+
+const RED_FOX_STYLE: FoxStyle = { furHex: '#DC6A2B', creamHex: '#FAF1E0', darkHex: '#332520' };
+
 // 2. SEATED RED FOX (matching Georgia's storybook concept!)
-export function buildFox(_seed: number): THREE.Group {
+export function buildFox(seed: number): THREE.Group {
+  return buildFoxWithStyle(seed, RED_FOX_STYLE);
+}
+
+export function buildFoxWithStyle(_seed: number, style: FoxStyle): THREE.Group {
   const root = new THREE.Group();
 
-  const furMat = new THREE.MeshStandardMaterial({ color: '#DC6A2B', roughness: 0.8 });
-  const creamMat = new THREE.MeshStandardMaterial({ color: '#FAF1E0', roughness: 0.85 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: '#332520', roughness: 0.65 });
+  const furMat = new THREE.MeshStandardMaterial({ color: style.furHex, roughness: 0.8 });
+  const creamMat = new THREE.MeshStandardMaterial({ color: style.creamHex, roughness: 0.85 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: style.darkHex, roughness: 0.65 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: '#1A1311', roughness: 0.18 });
 
   // Plump seated body
@@ -223,15 +248,34 @@ export function animateFox(group: THREE.Group, elapsedTime: number, seed: number
   }
 }
 
+export interface BunnyStyle {
+  furHex: string;
+  creamHex: string;
+  /** Optional darker ear tips (snowshoe hare look) */
+  earTipHex?: string;
+}
+
+const COTTONTAIL_STYLE: BunnyStyle = { furHex: '#D3B89C', creamHex: '#F9F3E7' };
+const WHITE_BUNNY_STYLE: BunnyStyle = { furHex: '#F6F3EE', creamHex: '#FFFFFF' };
+
 // 3. COTTONTAIL BUNNY
-export function buildBunny(_seed: number): THREE.Group {
+export function buildBunny(seed: number): THREE.Group {
+  return buildBunnyWithStyle(seed, COTTONTAIL_STYLE);
+}
+
+/** Same cottontail shape in a soft all-white coat */
+export function buildWhiteBunny(seed: number): THREE.Group {
+  return buildBunnyWithStyle(seed, WHITE_BUNNY_STYLE);
+}
+
+export function buildBunnyWithStyle(_seed: number, style: BunnyStyle): THREE.Group {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   bodyGroup.name = 'bunny_body';
   root.add(bodyGroup);
 
-  const furMat = new THREE.MeshStandardMaterial({ color: '#D3B89C', roughness: 0.86 });
-  const creamMat = new THREE.MeshStandardMaterial({ color: '#F9F3E7', roughness: 0.88 });
+  const furMat = new THREE.MeshStandardMaterial({ color: style.furHex, roughness: 0.86 });
+  const creamMat = new THREE.MeshStandardMaterial({ color: style.creamHex, roughness: 0.88 });
   const pinkMat = new THREE.MeshStandardMaterial({ color: '#E99DA2', roughness: 0.65 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: '#1E1614', roughness: 0.2 });
 
@@ -264,6 +308,16 @@ export function buildBunny(_seed: number): THREE.Group {
     ear.rotation.z = 0.18;
     ear.rotation.x = side * 0.16;
     bodyGroup.add(ear);
+
+    if (style.earTipHex) {
+      const tip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.023, 6, 6),
+        new THREE.MeshStandardMaterial({ color: style.earTipHex, roughness: 0.8 })
+      );
+      tip.scale.set(1, 1.3, 1);
+      tip.position.set(0, 0.072, 0);
+      ear.add(tip);
+    }
   }
 
   enableShadows(root);

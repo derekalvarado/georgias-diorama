@@ -3,6 +3,10 @@ import type { BiomeDefinition } from './types';
 export const WOODLAND_BIOME: BiomeDefinition = {
   id: 'woodland',
   name: 'Enchanted Woodland',
+  shortName: 'Woodland',
+  group: 'forest',
+  paintChannelOffset: 0,
+  streamPaint: { ground: 0, bank: 1, bed: 3 },
   tagline: 'Sunlit meadows, mossy boulders, turquoise brooks, and woodland friends',
   accentColor: '#4A8B5C',
   waterLevel: -0.22,
@@ -150,5 +154,5 @@ export const WOODLAND_BIOME: BiomeDefinition = {
       nightFactor: 1.0,
     },
   ],
-  catalogPackIds: ['woodland'],
+  catalogPackIds: ['woodland', 'winter'],
 };

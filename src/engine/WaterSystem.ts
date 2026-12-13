@@ -43,11 +43,13 @@ export class WaterSystem {
         uSunDir: { value: new THREE.Vector3(0.5, 0.8, 0.4).normalize() },
         uSunColor: { value: new THREE.Color('#FFF2D6') },
         uNightFactor: { value: 0 },
+        uFrozen: { value: biome.waterStyle.frozen ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
         attribute float aDepth;
         uniform float uTime;
         uniform float uRippleSpeed;
+        uniform float uFrozen;
         varying float vDepth;
         varying vec3 vWorldPos;
         varying vec2 vUv;
@@ -58,7 +60,7 @@ export class WaterSystem {
           vec3 pos = position;
           float wave = sin(pos.x * 2.4 + uTime * 2.1 * uRippleSpeed) *
                        cos(pos.z * 2.1 - uTime * 1.7 * uRippleSpeed) * 0.016;
-          pos.y += wave * smoothstep(0.0, 0.2, aDepth);
+          pos.y += wave * smoothstep(0.0, 0.2, aDepth) * (1.0 - uFrozen);
           vec4 worldPos = modelMatrix * vec4(pos, 1.0);
           vWorldPos = worldPos.xyz;
           gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -74,6 +76,7 @@ export class WaterSystem {
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
         uniform float uNightFactor;
+        uniform float uFrozen;
 
         varying float vDepth;
         varying vec3 vWorldPos;
@@ -130,6 +133,36 @@ export class WaterSystem {
 
           float alpha = mix(0.45, uOpacity, smoothstep(0.0, 0.32, vDepth));
           alpha = max(alpha, foam * 0.78);
+
+          if (uFrozen > 0.5) {
+            // Still, glossy storybook pond ice: soft posterized blue-white patches,
+            // pale frosty swirls (never dark cracks), a snowy rim and bright glints.
+            vec2 q = vWorldPos.xz;
+            float n1 = vnoise(q * 0.9 + 3.1);
+            float n2 = vnoise(q * 2.6 - 7.4);
+            float bands = floor((n1 * 0.7 + n2 * 0.3) * 4.0) / 4.0;
+            vec3 ice = mix(uDeepColor, uShallowColor, 0.35 + bands * 0.55);
+            // Lighter clear-ice windows where it is deepest
+            ice = mix(ice, uDeepColor * 0.92, smoothstep(0.35, 0.8, vDepth) * 0.28);
+            // Pale frosty swirl streaks
+            float swirl = smoothstep(0.82, 0.92, vnoise(vec2(q.x * 1.4 + q.y * 0.6, q.y * 3.2 - q.x * 0.4)));
+            ice = mix(ice, vec3(1.0), swirl * 0.45);
+            // Wind-blown snow dusting
+            float dust = smoothstep(0.62, 0.8, vnoise(q * 1.8 + 11.0)) * 0.55;
+            ice = mix(ice, uFoamColor, dust);
+            // Snowy shoreline rim
+            float rim = 1.0 - smoothstep(0.015, 0.11, vDepth + (n2 - 0.5) * 0.05);
+            ice = mix(ice, uFoamColor, rim * 0.85);
+            // Glossy sun streak & sparkles
+            vec3 iv = normalize(cameraPosition - vWorldPos);
+            vec3 ih = normalize(uSunDir + iv);
+            float ispec = pow(max(0.0, ih.y), 90.0);
+            float glint = step(0.985, hash2(floor(q * 18.0))) * (0.6 + 0.4 * sin(uTime * 2.0 + q.x * 9.0));
+            ice += uSunColor * (ispec * 0.9 + glint * 0.35 * (1.0 - uNightFactor * 0.5));
+            ice *= mix(vec3(1.0), vec3(0.3, 0.38, 0.62), uNightFactor * 0.85);
+            waterCol = ice;
+            alpha = max(uOpacity, rim);
+          }
           gl_FragColor = vec4(waterCol, alpha);
         }
       `,
@@ -151,6 +184,7 @@ export class WaterSystem {
         uWallColor: { value: new THREE.Color(biome.waterStyle.wallHex) },
         uDeepColor: { value: new THREE.Color(biome.waterStyle.deepHex) },
         uNightFactor: { value: 0 },
+        uFrozen: { value: biome.waterStyle.frozen ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -164,10 +198,14 @@ export class WaterSystem {
         uniform vec3 uWallColor;
         uniform vec3 uDeepColor;
         uniform float uNightFactor;
+        uniform float uFrozen;
         varying vec2 vUv;
 
         void main() {
           vec3 col = mix(uDeepColor, uWallColor, smoothstep(0.0, 0.75, vUv.y));
+          // Frozen: a thick white ice slab on top of cold water
+          float slab = uFrozen * smoothstep(0.8, 0.84, vUv.y);
+          col = mix(col, vec3(0.93, 0.97, 1.0), slab * 0.9);
           // Glossy glowing meniscus line right at the top water surface
           float meniscus = smoothstep(0.87, 0.99, vUv.y);
           col = mix(col, mix(uTopColor, vec3(1.0), 0.55), meniscus);
@@ -319,6 +357,9 @@ export class WaterSystem {
     this.edgeWallMat.uniforms.uTopColor.value.set(biome.waterStyle.shallowHex);
     this.edgeWallMat.uniforms.uWallColor.value.set(biome.waterStyle.wallHex);
     this.edgeWallMat.uniforms.uDeepColor.value.set(biome.waterStyle.deepHex);
+    const frozen = biome.waterStyle.frozen ? 1 : 0;
+    this.surfaceMat.uniforms.uFrozen.value = frozen;
+    this.edgeWallMat.uniforms.uFrozen.value = frozen;
   }
 
   public dispose(): void {

@@ -79,3 +79,79 @@ describe('diorama store, serialization & biome extensibility', () => {
     expect(items.map((i) => i.id)).toEqual(['test_snowman']);
   });
 });
+
+describe('winter wonderland', () => {
+  it('registers the winter biome with 4 snow-group paint layers on channels 4..7', async () => {
+    const { listAllPaintLayers, getPaintLayersForGroup } = await import('../../biomes/biomeRegistry');
+    const winter = getBiome('winter');
+    expect(winter.name).toBe('Winter Wonderland');
+    expect(winter.waterStyle.frozen).toBe(true);
+    expect(getPaintLayersForGroup('winter').map((l) => l.channel)).toEqual([4, 5, 6, 7]);
+    expect(listAllPaintLayers().length).toBe(8);
+  });
+
+  it('lists every winter catalog item under the snow sub-tab, with a build function', async () => {
+    const { getCatalogItemsForGroup, getCatalogItem } = await import('../../catalog/catalogRegistry');
+    const animals = getCatalogItemsForGroup('winter', 'animals').map((i) => i.id);
+    expect(animals).toEqual(
+      expect.arrayContaining(['snow_bunny', 'lemming', 'arctic_fox', 'reindeer', 'snowy_owl', 'cardinals'])
+    );
+    expect(animals).not.toContain('penguin');
+    const trees = getCatalogItemsForGroup('winter', 'trees').map((i) => i.id);
+    expect(trees).toEqual(['bare_oak', 'bare_birch', 'bare_maple']);
+    expect(getCatalogItemsForGroup('forest', 'animals').map((i) => i.id)).toContain('white_bunny');
+    expect(getCatalogItem('white_bunny')?.packId).toBe('woodland');
+  });
+
+  it('starts a Frozen Pond world whose objects all exist in the catalog', async () => {
+    const { getCatalogItem } = await import('../../catalog/catalogRegistry');
+    useDioramaStore.getState().startNewWorld('frozen_pond', 'winter');
+    const s = useDioramaStore.getState();
+    expect(s.biomeId).toBe('winter');
+    expect(s.paintGroup).toBe('winter');
+    expect(s.buildGroup).toBe('winter');
+    expect(s.paintChannel).toBe(4);
+    for (const obj of s.placedObjects) {
+      expect(getCatalogItem(obj.catalogId), obj.catalogId).toBeDefined();
+    }
+  });
+
+  it('maps the legacy blank preset onto the winter snowfield', () => {
+    useDioramaStore.getState().startNewWorld('blank', 'winter');
+    expect(useDioramaStore.getState().worldName).toMatch(/Snowfield/);
+  });
+
+  it('round-trips winter paint and still loads old saves without paint2', () => {
+    const preset = createEnchantedBrookPreset('winter');
+    const serialized = serializeTerrain(preset.terrain);
+    expect(serialized.paint2?.length).toBe(serialized.paint.length);
+    const restored = deserializeTerrain(serialized);
+    expect(Array.from(restored.paint)).toEqual(Array.from(preset.terrain.paint));
+
+    // An old schemaVersion 1 save: 4 forest channels per vertex, no paint2
+    const old = { ...serializeTerrain(createEnchantedBrookPreset('woodland').terrain) };
+    delete old.paint2;
+    const loaded = deserializeTerrain(old);
+    expect(loaded.paint[0]).toBe(old.paint[0]);
+    expect(loaded.paint[4]).toBe(0);
+    expect(loaded.paint[8 + 1]).toBe(old.paint[4 + 1]);
+  });
+
+  it('migrates records and keeps schemaVersion 1', async () => {
+    const { migrateRecord } = await import('../persistence');
+    const rec = migrateRecord({
+      id: 'x',
+      schemaVersion: 1,
+      name: 'Old',
+      biomeId: '',
+      createdAt: 0,
+      updatedAt: 0,
+      thumbnailDataUrl: null,
+      terrain: serializeTerrain(createEnchantedBrookPreset().terrain),
+      placedObjects: [],
+      lighting: { timeOfDay: 12, sunAzimuth: 0, sparkles: true, breeze: true },
+    });
+    expect(rec.schemaVersion).toBe(1);
+    expect(rec.biomeId).toBe('woodland');
+  });
+});

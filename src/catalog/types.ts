@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { CatalogCategory } from '../store/types';
+import type { SceneGroupId } from '../biomes/types';
 
 export interface CatalogItemDef {
   id: string;
@@ -26,5 +27,7 @@ export interface CatalogItemDef {
 export interface CatalogPack {
   id: string;
   name: string;
+  /** Sub-tab (forest leaf / snowflake) this pack's items appear under */
+  group?: SceneGroupId;
   items: CatalogItemDef[];
 }

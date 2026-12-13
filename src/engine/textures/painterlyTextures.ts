@@ -953,3 +953,25 @@ export function getPBRTextures(recipeId: string, maxAnisotropy = 4): PBRTextureS
   textureCache.set(recipeId, set);
   return set;
 }
+
+/** Painterly toolkit shared with themed texture packs (e.g. winterTextures.ts) */
+export const painterlyKit = {
+  createSurface,
+  clamp01,
+  smoothstep,
+  mixRgb,
+  scaleRgb,
+  posterize,
+  ramp,
+  setPixel,
+  rgba,
+  jitterRgb,
+  forEachWrap,
+  paintDab,
+  paintBlade,
+  paintPebble,
+  bakeLuminanceIntoHeight,
+  finishSurface,
+  strataColor,
+};
+export type PainterlyRGB = RGB;

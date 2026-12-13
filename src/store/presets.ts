@@ -3,8 +3,10 @@ import {
   DIORAMA_HALF,
   DIORAMA_SIZE,
   GRID_SIZE,
+  PAINT_CHANNELS,
   VERTEX_COUNT,
   createId,
+  createPaintBuffer,
   type LightingSettings,
   type PlacedObject,
   type TerrainData,
@@ -20,16 +22,21 @@ export interface PresetBlueprint {
   lighting: LightingSettings;
 }
 
+/**
+ * Writes one vertex's weights for a biome's 4 own layers (starting at its global
+ * channel offset), normalized so the vertex sums to 255. Other channels stay 0.
+ */
 function setPaintWeights(
   paint: Uint8Array,
   idx: number,
   w0: number,
   w1: number,
   w2: number,
-  w3: number
+  w3: number,
+  channelOffset = 0
 ): void {
   const sum = Math.max(0.0001, w0 + w1 + w2 + w3);
-  const base = idx * 4;
+  const base = idx * PAINT_CHANNELS + channelOffset;
   paint[base] = Math.round((w0 / sum) * 255);
   paint[base + 1] = Math.round((w1 / sum) * 255);
   paint[base + 2] = Math.round((w2 / sum) * 255);
@@ -57,7 +64,7 @@ function distToCurve(x: number, z: number, pts: Array<[number, number]>): number
 export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
   const biome = getBiome(biomeId);
   const heights = new Float32Array(VERTEX_COUNT);
-  const paint = new Uint8Array(VERTEX_COUNT * 4);
+  const paint = createPaintBuffer();
 
   for (let gz = 0; gz < GRID_SIZE; gz++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
@@ -71,15 +78,18 @@ export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
         Math.sin((x + z) * 0.25) * 0.05;
       heights[idx] = h;
       const mossMix = Math.max(0, Math.sin(x * 0.65 + 1.1) * Math.cos(z * 0.55) * 0.45);
-      setPaintWeights(paint, idx, 1 - mossMix, mossMix, 0, 0);
+      setPaintWeights(paint, idx, 1 - mossMix, mossMix, 0, 0, biome.paintChannelOffset);
     }
   }
 
+  const isWinter = biome.group === 'winter';
   return {
     id: 'blank',
     biomeId: biome.id,
-    name: 'Fresh Meadow',
-    subtitle: 'A blank mossy square ready to sculpt from scratch',
+    name: isWinter ? 'Fresh Snowfield' : 'Fresh Meadow',
+    subtitle: isWinter
+      ? 'A quiet snowy square ready to sculpt from scratch'
+      : 'A blank mossy square ready to sculpt from scratch',
     terrain: {
       heights,
       paint,
@@ -87,7 +97,7 @@ export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
     },
     placedObjects: [],
     lighting: {
-      timeOfDay: 16.4,
+      timeOfDay: isWinter ? 15.6 : 16.4,
       sunAzimuth: 38,
       sparkles: true,
       breeze: true,
@@ -98,7 +108,7 @@ export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
 export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
   const biome = getBiome(biomeId);
   const heights = new Float32Array(VERTEX_COUNT);
-  const paint = new Uint8Array(VERTEX_COUNT * 4);
+  const paint = createPaintBuffer();
 
   // Winding turquoise brook flowing from back-right to front-left
   const streamCurve: Array<[number, number]> = [
@@ -177,7 +187,7 @@ export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBl
         wPath = pt * pt * 2.4;
       }
 
-      setPaintWeights(paint, idx, wGrass, wMoss, wPath, wPebbles);
+      setPaintWeights(paint, idx, wGrass, wMoss, wPath, wPebbles, biome.paintChannelOffset);
     }
   }
 
@@ -232,4 +242,218 @@ export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBl
       breeze: true,
     },
   };
+}
+
+/** Kidney-shaped pond distance: < 1 inside, 1 at the shoreline */
+function pondDistance(x: number, z: number): number {
+  const cx = -1.0;
+  const cz = 1.3;
+  const ang = 0.35;
+  const dx = x - cx;
+  const dz = z - cz;
+  const rx = dx * Math.cos(ang) - dz * Math.sin(ang);
+  const rz = dx * Math.sin(ang) + dz * Math.cos(ang);
+  const theta = Math.atan2(rz, rx);
+  const wobble = 1 + Math.sin(theta * 3 + 0.6) * 0.08 + Math.cos(theta * 2 - 0.4) * 0.06;
+  return Math.hypot(rx / 2.7, rz / 1.95) / wobble;
+}
+
+export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
+  const biome = getBiome(biomeId);
+  const heights = new Float32Array(VERTEX_COUNT);
+  const paint = createPaintBuffer();
+
+  // Trodden snowy path from the cabin door down to the pond and out the front
+  const pathCurve: Array<[number, number]> = [
+    [3.4, -2.0],
+    [2.5, -0.9],
+    [1.9, 0.5],
+    [2.0, 2.4],
+    [2.6, 4.3],
+    [3.0, 6.4],
+  ];
+
+  for (let gz = 0; gz < GRID_SIZE; gz++) {
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      const idx = gz * GRID_SIZE + gx;
+      const x = (gx / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
+      const z = (gz / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
+
+      // Soft snow-drift hills, tallest at the back
+      const hills =
+        Math.exp(-((x + 3.4) ** 2 + (z + 3.6) ** 2) / 13) * 1.0 +
+        Math.exp(-((x - 3.6) ** 2 + (z + 3.9) ** 2) / 10) * 0.55 +
+        Math.exp(-((x + 4.4) ** 2 + (z - 3.0) ** 2) / 8) * 0.32;
+      const drifts = Math.sin(x * 0.6 + z * 0.2) * 0.07 + Math.cos(z * 0.7 - x * 0.3) * 0.05;
+      let h = 0.26 + hills + drifts;
+
+      // Scoop out the pond basin with a gentle snowy shelf around it
+      const pd = pondDistance(x, z);
+      if (pd < 1.6) {
+        const t = Math.max(0, Math.min(1, (1.6 - pd) / 0.75));
+        const smooth = t * t * (3 - 2 * t);
+        const bedTarget = biome.waterLevel - 0.48 - Math.max(0, 1 - pd) * 0.2;
+        h = h * (1 - smooth) + bedTarget * smooth;
+      }
+
+      // Level the cabin pad
+      const cabinD = Math.hypot(x - 3.6, z + 3.0);
+      if (cabinD < 1.6) {
+        const t = 1 - cabinD / 1.6;
+        h = h * (1 - t * 0.85) + 0.42 * t * 0.85;
+      }
+
+      heights[idx] = h;
+
+      // Paint: [fresh snow, frosted moss, snowy path, icy pebbles]
+      let wSnow = 1.0;
+      let wMoss = Math.max(0, Math.sin(x * 0.8 - z * 0.45 + 0.7) * Math.cos(z * 0.6) * 0.5);
+      let wPath = 0;
+      let wPebbles = 0;
+
+      if (pd < 1.25) {
+        const t = Math.max(0, Math.min(1, (1.25 - pd) / 0.3));
+        wPebbles = t * 2.2;
+        wSnow *= 1 - t * 0.9;
+        wMoss *= 1 - t;
+      }
+
+      const dPath = distToCurve(x, z, pathCurve);
+      if (dPath < 0.8 && pd > 1.15) {
+        const t = 1 - dPath / 0.8;
+        wPath = t * t * 2.4;
+      }
+
+      setPaintWeights(paint, idx, wSnow, wMoss, wPath, wPebbles, biome.paintChannelOffset);
+    }
+  }
+
+  const o = (
+    catalogId: string,
+    x: number,
+    z: number,
+    rotation: number,
+    scale: number,
+    seed: number
+  ): PlacedObject => ({ id: createId('obj'), catalogId, x, z, yOffset: 0, rotation, scale, seed });
+
+  const placedObjects: PlacedObject[] = [
+    // Bare twiggy trees framing the back and sides
+    o('bare_oak', -4.3, -3.6, 0.4, 1.15, 601),
+    o('bare_birch', -2.5, -4.5, 1.2, 1.0, 602),
+    o('bare_maple', -0.4, -4.6, 2.3, 1.05, 603),
+    o('bare_birch', 1.2, -4.2, 0.2, 0.9, 604),
+    o('bare_oak', 5.0, 0.6, 2.8, 1.05, 605),
+    o('bare_maple', -4.9, 0.4, 1.7, 0.95, 606),
+    o('bare_birch', 4.7, 3.8, 0.9, 0.92, 607),
+
+    // Cozy cabin with lantern posts along the path
+    o('log_cabin', 3.6, -3.1, -0.45, 1.0, 701),
+    o('lantern_post', 2.2, -0.9, 0, 1.0, 702),
+    o('lantern_post', 2.7, 3.2, 0, 1.0, 703),
+    o('sled', 4.6, -1.4, 0.9, 1.0, 704),
+    o('snowman', 0.5, 4.0, -0.5, 1.0, 705),
+
+    // Snowy rocks, shrubs and the frozen pond edge
+    o('snowy_boulder', -3.9, 2.6, 0.7, 1.0, 801),
+    o('snowy_boulder_pile', 1.6, -2.4, 2.1, 0.9, 802),
+    o('ice_crystals', -4.4, -1.6, 0.3, 0.9, 803),
+    o('snowy_log', -2.2, -2.3, 0.5, 1.0, 804),
+    o('holly_bush', -3.1, -2.9, 0.2, 1.0, 901),
+    o('holly_bush', 4.2, 1.9, 1.7, 0.95, 902),
+    o('snowy_shrub', -4.6, 4.4, 0.4, 1.0, 903),
+    o('red_twig_dogwood', 0.6, -2.9, 1.1, 1.0, 904),
+    o('red_twig_dogwood', -2.9, 4.6, 2.2, 0.9, 905),
+
+    // Winter friends
+    o('reindeer', -2.6, -1.3, 0.95, 1.0, 1001),
+    o('snow_bunny', 0.9, 2.6, -1.0, 1.0, 1002),
+    o('snow_bunny', -0.1, 5.0, 2.2, 0.9, 1003),
+    o('lemming', 3.5, 0.9, -2.2, 1.0, 1004),
+    o('arctic_fox', -4.0, 1.4, 0.4, 1.0, 1005),
+    o('snowy_owl', -2.2, -2.3, 1.6, 1.0, 1006),
+    o('cardinals', 4.2, -1.0, -0.8, 1.0, 1007),
+  ];
+  // The owl perches on the snowy log
+  placedObjects[placedObjects.length - 2].yOffset = 0.24;
+
+  return {
+    id: 'frozen_pond',
+    biomeId: biome.id,
+    name: 'Frozen Pond',
+    subtitle: 'Icy pond, glowing cabin & winter friends',
+    terrain: {
+      heights,
+      paint,
+      waterLevel: biome.waterLevel,
+    },
+    placedObjects,
+    lighting: {
+      timeOfDay: 15.6,
+      sunAzimuth: 32,
+      sparkles: true,
+      breeze: true,
+    },
+  };
+}
+
+// ─── Starter preset catalog (drives the start screen cards per biome) ────────
+
+export interface PresetDef {
+  id: string;
+  biomeId: string;
+  kind: 'showcase' | 'blank';
+  name: string;
+  subtitle: string;
+  /** Default world name, given how many worlds already exist */
+  defaultName: (count: number) => string;
+  create: () => PresetBlueprint;
+}
+
+export const PRESET_DEFS: PresetDef[] = [
+  {
+    id: 'enchanted_brook',
+    biomeId: 'woodland',
+    kind: 'showcase',
+    name: 'Enchanted Brook',
+    subtitle: 'Stream, lantern bridge & woodland friends',
+    defaultName: (n) => `Enchanted Brook #${n}`,
+    create: () => createEnchantedBrookPreset('woodland'),
+  },
+  {
+    id: 'blank',
+    biomeId: 'woodland',
+    kind: 'blank',
+    name: 'Fresh Meadow',
+    subtitle: 'An open mossy square to build from scratch',
+    defaultName: (n) => `My Meadow #${n}`,
+    create: () => createBlankPreset('woodland'),
+  },
+  {
+    id: 'frozen_pond',
+    biomeId: 'winter',
+    kind: 'showcase',
+    name: 'Frozen Pond',
+    subtitle: 'Icy pond, glowing cabin & winter friends',
+    defaultName: (n) => `Frozen Pond #${n}`,
+    create: () => createFrozenPondPreset('winter'),
+  },
+  {
+    id: 'blank_snow',
+    biomeId: 'winter',
+    kind: 'blank',
+    name: 'Fresh Snowfield',
+    subtitle: 'A quiet snowy square to build from scratch',
+    defaultName: (n) => `My Snowfield #${n}`,
+    create: () => createBlankPreset('winter'),
+  },
+];
+
+export function listPresetsForBiome(biomeId: string): PresetDef[] {
+  const list = PRESET_DEFS.filter((p) => p.biomeId === biomeId);
+  return list.length > 0 ? list : PRESET_DEFS.filter((p) => p.biomeId === 'woodland');
+}
+
+export function getPresetDef(id: string): PresetDef {
+  return PRESET_DEFS.find((p) => p.id === id) ?? PRESET_DEFS[0];
 }

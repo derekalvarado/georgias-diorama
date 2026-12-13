@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankPreset } from '../../store/presets';
+import { PAINT_CHANNELS } from '../../store/types';
 import {
   applyPaintBrush,
   applySculptBrush,
@@ -44,16 +45,31 @@ describe('terrainMath', () => {
     const pathWeight = samplePaintChannel(preset.terrain.paint, -2.0, 2.0, 2);
     expect(pathWeight).toBeGreaterThan(0.6);
 
-    // Every vertex's 4 paint channels should sum closely to 255
+    // Every vertex's 8 paint channels should sum closely to 255
     for (let i = 0; i < preset.terrain.heights.length; i++) {
-      const b = i * 4;
-      const sum =
-        preset.terrain.paint[b] +
-        preset.terrain.paint[b + 1] +
-        preset.terrain.paint[b + 2] +
-        preset.terrain.paint[b + 3];
-      expect(sum).toBeGreaterThanOrEqual(253);
-      expect(sum).toBeLessThanOrEqual(257);
+      const b = i * PAINT_CHANNELS;
+      let sum = 0;
+      for (let c = 0; c < PAINT_CHANNELS; c++) sum += preset.terrain.paint[b + c];
+      expect(sum).toBeGreaterThanOrEqual(251);
+      expect(sum).toBeLessThanOrEqual(259);
     }
+  });
+
+  it('paints snow-group layers into a woodland world and back', () => {
+    const preset = createBlankPreset('woodland');
+    for (let i = 0; i < 8; i++) applyPaintBrush(preset.terrain, 0, 0, 4, 1.2, 1.0);
+    expect(samplePaintChannel(preset.terrain.paint, 0, 0, 4)).toBeGreaterThan(0.7);
+    expect(samplePaintChannel(preset.terrain.paint, 0, 0, 0)).toBeLessThan(0.2);
+    for (let i = 0; i < 8; i++) applyPaintBrush(preset.terrain, 0, 0, 1, 1.2, 1.0);
+    expect(samplePaintChannel(preset.terrain.paint, 0, 0, 1)).toBeGreaterThan(0.7);
+  });
+
+  it('carves winter streams with the winter bed layer', () => {
+    const preset = createBlankPreset('winter');
+    for (let i = 0; i < 6; i++) {
+      applySculptBrush(preset.terrain, 1.0, -1.0, 'stream', 1.4, 0.9, 0.25, { ground: 4, bank: 5, bed: 7 });
+    }
+    expect(samplePaintChannel(preset.terrain.paint, 1.0, -1.0, 7)).toBeGreaterThan(0.5);
+    expect(samplePaintChannel(preset.terrain.paint, 1.0, -1.0, 3)).toBe(0);
   });
 });

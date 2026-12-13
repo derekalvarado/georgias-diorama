@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { BiomeDefinition } from '../biomes/types';
+import { getBiomeForGroup, listAllPaintLayers } from '../biomes/biomeRegistry';
 import {
   BASE_BOTTOM_Y,
   DIORAMA_HALF,
   DIORAMA_SIZE,
   GRID_SIZE,
+  PAINT_CHANNELS,
   type TerrainData,
 } from '../store/types';
 import { getPBRTextures } from './textures/painterlyTextures';
@@ -31,6 +33,8 @@ export class TerrainSystem {
 
   private topGeo: THREE.PlaneGeometry;
   private splatTex: THREE.DataTexture;
+  private splatTex2: THREE.DataTexture;
+  private skirtMat: THREE.MeshStandardMaterial;
   private skirtMesh: THREE.Mesh;
   private skirtGeo: THREE.BufferGeometry;
   private bottomCap: THREE.Mesh;
@@ -39,16 +43,22 @@ export class TerrainSystem {
   private grassUniforms = { uTime: { value: 0 }, uBreeze: { value: 1 } };
   private terrainUniforms: {
     uSplatMap: { value: THREE.DataTexture };
+    uSplatMap2: { value: THREE.DataTexture };
+    uUseSet0: { value: number };
+    uUseSet1: { value: number };
     uWaterLevel: { value: number };
     uTex0: { value: THREE.Texture };
     uTex1: { value: THREE.Texture };
     uTex2: { value: THREE.Texture };
     uTex3: { value: THREE.Texture };
+    uTex4: { value: THREE.Texture };
+    uTex5: { value: THREE.Texture };
+    uTex6: { value: THREE.Texture };
+    uTex7: { value: THREE.Texture };
     uSlopeTex: { value: THREE.Texture };
-    uNorm0: { value: THREE.Texture };
-    uNorm2: { value: THREE.Texture };
-    uNorm3: { value: THREE.Texture };
   };
+  /** Per-channel: does this global paint layer grow grass tufts? */
+  private scatterChannels: boolean[] = [];
 
   private biome: BiomeDefinition;
   private maxAnisotropy: number;
@@ -57,42 +67,39 @@ export class TerrainSystem {
     this.biome = biome;
     this.maxAnisotropy = maxAnisotropy;
 
-    // 1. Splat DataTexture (65 x 65 RGBA)
-    this.splatTex = new THREE.DataTexture(
-      new Uint8Array(GRID_SIZE * GRID_SIZE * 4),
-      GRID_SIZE,
-      GRID_SIZE,
-      THREE.RGBAFormat
-    );
-    this.splatTex.magFilter = THREE.LinearFilter;
-    this.splatTex.minFilter = THREE.LinearFilter;
-    this.splatTex.flipY = false;
-    this.splatTex.needsUpdate = true;
+    // 1. Two splat DataTextures (65 x 65 RGBA each): forest channels 0..3, winter 4..7
+    this.splatTex = this.createSplatTexture();
+    this.splatTex2 = this.createSplatTexture();
 
-    const tex0 = getPBRTextures(biome.paintLayers[0].textureRecipe, maxAnisotropy);
-    const tex1 = getPBRTextures(biome.paintLayers[1].textureRecipe, maxAnisotropy);
-    const tex2 = getPBRTextures(biome.paintLayers[2].textureRecipe, maxAnisotropy);
-    const tex3 = getPBRTextures(biome.paintLayers[3].textureRecipe, maxAnisotropy);
+    // Every paint layer from every scene group is available in every world
+    const layers = listAllPaintLayers();
+    const tex = layers.map((l) => getPBRTextures(l.textureRecipe, maxAnisotropy));
+    this.scatterChannels = layers.map((l) => l.supportsScatter);
     const slopeTex = getPBRTextures(biome.slopeTextureRecipe, maxAnisotropy);
+    const homeNormal = tex[biome.paintChannelOffset].normalMap;
 
     this.terrainUniforms = {
       uSplatMap: { value: this.splatTex },
+      uSplatMap2: { value: this.splatTex2 },
+      uUseSet0: { value: 1 },
+      uUseSet1: { value: 0 },
       uWaterLevel: { value: biome.waterLevel },
-      uTex0: { value: tex0.map },
-      uTex1: { value: tex1.map },
-      uTex2: { value: tex2.map },
-      uTex3: { value: tex3.map },
+      uTex0: { value: tex[0].map },
+      uTex1: { value: tex[1].map },
+      uTex2: { value: tex[2].map },
+      uTex3: { value: tex[3].map },
+      uTex4: { value: tex[4].map },
+      uTex5: { value: tex[5].map },
+      uTex6: { value: tex[6].map },
+      uTex7: { value: tex[7].map },
       uSlopeTex: { value: slopeTex.map },
-      uNorm0: { value: tex0.normalMap },
-      uNorm2: { value: tex2.normalMap },
-      uNorm3: { value: tex3.normalMap },
     };
 
     // 2. Top terrain PlaneGeometry rotated onto XZ
     this.topGeo = new THREE.PlaneGeometry(DIORAMA_SIZE, DIORAMA_SIZE, GRID_SIZE - 1, GRID_SIZE - 1);
     this.topGeo.rotateX(-Math.PI / 2);
 
-    const topMat = this.createTerrainMaterial(tex0.normalMap);
+    const topMat = this.createTerrainMaterial(homeNormal);
     this.topMesh = new THREE.Mesh(this.topGeo, topMat);
     this.topMesh.name = 'diorama_terrain_top';
     this.topMesh.receiveShadow = true;
@@ -101,19 +108,13 @@ export class TerrainSystem {
 
     // 3. 4-sided dynamic cutaway earth skirt
     this.skirtGeo = this.createSkirtGeometry();
-    const skirtPBR = getPBRTextures(biome.cutawaySkirtRecipe, maxAnisotropy);
-    // ~2.4 world units per tile so the painted strata keep a square aspect on
-    // the ~2.3 unit tall walls instead of smearing sideways.
-    skirtPBR.map.repeat.set(5, 1);
-    skirtPBR.normalMap.repeat.set(5, 1);
-    const skirtMat = new THREE.MeshStandardMaterial({
-      map: skirtPBR.map,
-      normalMap: skirtPBR.normalMap,
+    this.skirtMat = new THREE.MeshStandardMaterial({
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.92,
       metalness: 0.0,
     });
-    this.skirtMesh = new THREE.Mesh(this.skirtGeo, skirtMat);
+    this.applySkirtTextures(biome);
+    this.skirtMesh = new THREE.Mesh(this.skirtGeo, this.skirtMat);
     this.skirtMesh.name = 'diorama_earth_skirt';
     this.skirtMesh.castShadow = true;
     this.skirtMesh.receiveShadow = true;
@@ -134,6 +135,31 @@ export class TerrainSystem {
     // 5. Instanced swaying painterly grass tufts
     this.grassMesh = this.createGrassInstances(biome);
     this.group.add(this.grassMesh);
+  }
+
+  private createSplatTexture(): THREE.DataTexture {
+    const tex = new THREE.DataTexture(
+      new Uint8Array(GRID_SIZE * GRID_SIZE * 4),
+      GRID_SIZE,
+      GRID_SIZE,
+      THREE.RGBAFormat
+    );
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private applySkirtTextures(biome: BiomeDefinition): void {
+    const skirtPBR = getPBRTextures(biome.cutawaySkirtRecipe, this.maxAnisotropy);
+    // ~2.4 world units per tile so the painted strata keep a square aspect on
+    // the ~2.3 unit tall walls instead of smearing sideways.
+    skirtPBR.map.repeat.set(5, 1);
+    skirtPBR.normalMap.repeat.set(5, 1);
+    this.skirtMat.map = skirtPBR.map;
+    this.skirtMat.normalMap = skirtPBR.normalMap;
+    this.skirtMat.needsUpdate = true;
   }
 
   private createTerrainMaterial(baseNormal: THREE.Texture): THREE.MeshStandardMaterial {
@@ -169,11 +195,18 @@ export class TerrainSystem {
           '#include <common>',
           `#include <common>
           uniform sampler2D uSplatMap;
+          uniform sampler2D uSplatMap2;
+          uniform float uUseSet0;
+          uniform float uUseSet1;
           uniform float uWaterLevel;
           uniform sampler2D uTex0;
           uniform sampler2D uTex1;
           uniform sampler2D uTex2;
           uniform sampler2D uTex3;
+          uniform sampler2D uTex4;
+          uniform sampler2D uTex5;
+          uniform sampler2D uTex6;
+          uniform sampler2D uTex7;
           uniform sampler2D uSlopeTex;
           varying vec2 vDioramaUv;
           varying vec3 vWorldPos;
@@ -187,16 +220,27 @@ export class TerrainSystem {
           // while DataTexture (flipY=false) stores row 0 (gz=0) at v=0. Flip V and align to 65x65 texel centers.
           vec2 splatUv = (vec2(vDioramaUv.x, 1.0 - vDioramaUv.y) * ${GRID_SIZE - 1}.0 + 0.5) / ${GRID_SIZE}.0;
           vec4 splat = texture2D(uSplatMap, splatUv);
-          float wSum = max(0.001, splat.r + splat.g + splat.b + splat.a);
+          vec4 splat2 = texture2D(uSplatMap2, splatUv);
+          float wSum = max(0.001, dot(splat, vec4(1.0)) + dot(splat2, vec4(1.0)));
           splat /= wSum;
+          splat2 /= wSum;
 
-          vec3 c0 = texture2D(uTex0, tileUv).rgb;
-          vec3 c1 = texture2D(uTex1, tileUv * 1.15).rgb;
-          vec3 c2 = texture2D(uTex2, tileUv * 1.25).rgb;
-          vec3 c3 = texture2D(uTex3, tileUv * 1.35).rgb;
+          vec3 blended = vec3(0.0);
+          // Uniform branches: a world that only uses forest (or only snow) paint
+          // skips the other group's 4 texture fetches entirely.
+          if (uUseSet0 > 0.5) {
+            blended += texture2D(uTex0, tileUv).rgb * splat.r;
+            blended += texture2D(uTex1, tileUv * 1.15).rgb * splat.g;
+            blended += texture2D(uTex2, tileUv * 1.25).rgb * splat.b;
+            blended += texture2D(uTex3, tileUv * 1.35).rgb * splat.a;
+          }
+          if (uUseSet1 > 0.5) {
+            blended += texture2D(uTex4, tileUv).rgb * splat2.r;
+            blended += texture2D(uTex5, tileUv * 1.15).rgb * splat2.g;
+            blended += texture2D(uTex6, tileUv * 1.25).rgb * splat2.b;
+            blended += texture2D(uTex7, tileUv * 1.35).rgb * splat2.a;
+          }
           vec3 cSlope = texture2D(uSlopeTex, tileUv * 1.2).rgb;
-
-          vec3 blended = c0 * splat.r + c1 * splat.g + c2 * splat.b + c3 * splat.a;
 
           // Expose warm terracotta earth on steep sculpted slopes
           float slopeFactor = smoothstep(0.62, 0.88, 1.0 - clamp(vWorldNormal.y, 0.0, 1.0));
@@ -215,7 +259,7 @@ export class TerrainSystem {
         );
     };
 
-    mat.customProgramCacheKey = () => `diorama_terrain_splat_${this.biome.id}`;
+    mat.customProgramCacheKey = () => 'diorama_terrain_splat_8';
     return mat;
   }
 
@@ -477,10 +521,28 @@ export class TerrainSystem {
     this.topGeo.computeVertexNormals();
     this.topGeo.computeBoundingSphere();
 
-    // Update splat DataTexture
-    const splatData = this.splatTex.image.data as Uint8Array;
-    splatData.set(terrain.paint);
+    // Update both splat DataTextures (8 paint channels -> 2 x RGBA)
+    const splatA = this.splatTex.image.data as Uint8Array;
+    const splatB = this.splatTex2.image.data as Uint8Array;
+    let anyA = 0;
+    let anyB = 0;
+    const vertexCount = GRID_SIZE * GRID_SIZE;
+    for (let v = 0; v < vertexCount; v++) {
+      const src = v * PAINT_CHANNELS;
+      const dst = v * 4;
+      for (let c = 0; c < 4; c++) {
+        const a = terrain.paint[src + c];
+        const b = terrain.paint[src + 4 + c];
+        splatA[dst + c] = a;
+        splatB[dst + c] = b;
+        anyA |= a;
+        anyB |= b;
+      }
+    }
     this.splatTex.needsUpdate = true;
+    this.splatTex2.needsUpdate = true;
+    this.terrainUniforms.uUseSet0.value = anyA > 0 || anyB === 0 ? 1 : 0;
+    this.terrainUniforms.uUseSet1.value = anyB > 0 ? 1 : 0;
     this.terrainUniforms.uWaterLevel.value = terrain.waterLevel;
 
     // Update cutaway skirt
@@ -492,16 +554,26 @@ export class TerrainSystem {
 
   private updateGrassPlacement(terrain: TerrainData): void {
     const dummy = new THREE.Object3D();
-    const layers = this.biome.paintLayers;
-    const scatterLayer0 = layers[0].supportsScatter;
-    const scatterLayer1 = layers[1].supportsScatter;
+    const forestColors = this.grassPalette('forest');
+    const winterColors = this.grassPalette('winter');
+    const tmpCol = new THREE.Color();
 
     for (let i = 0; i < this.grassSeeds.length; i++) {
       const s = this.grassSeeds[i];
       const h = sampleTerrainHeight(terrain.heights, s.x, s.z);
-      const w0 = scatterLayer0 ? samplePaintChannel(terrain.paint, s.x, s.z, 0) : 0;
-      const w1 = scatterLayer1 ? samplePaintChannel(terrain.paint, s.x, s.z, 1) : 0;
-      const grassSupport = w0 + w1;
+      let forestSupport = 0;
+      let winterSupport = 0;
+      for (let c = 0; c < PAINT_CHANNELS; c++) {
+        if (!this.scatterChannels[c]) continue;
+        const w = samplePaintChannel(terrain.paint, s.x, s.z, c);
+        if (c < 4) forestSupport += w;
+        else winterSupport += w;
+      }
+      const grassSupport = forestSupport + winterSupport;
+      // Tufts take on frosty colours where snow-group paint dominates
+      const palette = winterSupport > forestSupport ? winterColors : forestColors;
+      tmpCol.copy(palette[0]).lerp(palette[1], s.colorMix * 0.7);
+      this.grassMesh.setColorAt(i, tmpCol);
 
       if (h < terrain.waterLevel + 0.08 || grassSupport < 0.42) {
         dummy.position.set(0, -20, 0);
@@ -516,6 +588,13 @@ export class TerrainSystem {
       this.grassMesh.setMatrixAt(i, dummy.matrix);
     }
     this.grassMesh.instanceMatrix.needsUpdate = true;
+    if (this.grassMesh.instanceColor) this.grassMesh.instanceColor.needsUpdate = true;
+  }
+
+  private grassPalette(group: 'forest' | 'winter'): [THREE.Color, THREE.Color] {
+    if (group === 'forest') return [new THREE.Color('#80B852'), new THREE.Color('#C5DF73')];
+    const style = getBiomeForGroup('winter').scatterStyle;
+    return [new THREE.Color(style.primaryHex), new THREE.Color(style.tipHex)];
   }
 
   public update(elapsedTime: number, breezeEnabled: boolean): void {
@@ -526,22 +605,23 @@ export class TerrainSystem {
   public setBiome(biome: BiomeDefinition): void {
     if (biome.id === this.biome.id) return;
     this.biome = biome;
-    const tex0 = getPBRTextures(biome.paintLayers[0].textureRecipe, this.maxAnisotropy);
-    const tex1 = getPBRTextures(biome.paintLayers[1].textureRecipe, this.maxAnisotropy);
-    const tex2 = getPBRTextures(biome.paintLayers[2].textureRecipe, this.maxAnisotropy);
-    const tex3 = getPBRTextures(biome.paintLayers[3].textureRecipe, this.maxAnisotropy);
-    const slopeTex = getPBRTextures(biome.slopeTextureRecipe, this.maxAnisotropy);
-    this.terrainUniforms.uTex0.value = tex0.map;
-    this.terrainUniforms.uTex1.value = tex1.map;
-    this.terrainUniforms.uTex2.value = tex2.map;
-    this.terrainUniforms.uTex3.value = tex3.map;
-    this.terrainUniforms.uSlopeTex.value = slopeTex.map;
+    // Paint layer textures are global (all 8 always bound); swap the world-specific bits:
+    // slope rock, cutaway skirt, and the grass tuft count / heights.
+    this.terrainUniforms.uSlopeTex.value = getPBRTextures(biome.slopeTextureRecipe, this.maxAnisotropy).map;
+    this.applySkirtTextures(biome);
+
+    this.group.remove(this.grassMesh);
+    this.grassMesh.geometry.dispose();
+    (this.grassMesh.material as THREE.Material).dispose();
+    this.grassMesh = this.createGrassInstances(biome);
+    this.group.add(this.grassMesh);
   }
 
   public dispose(): void {
     this.topGeo.dispose();
     this.skirtGeo.dispose();
     this.splatTex.dispose();
+    this.splatTex2.dispose();
     this.grassMesh.geometry.dispose();
   }
 }

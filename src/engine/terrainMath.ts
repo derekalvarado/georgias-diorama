@@ -2,6 +2,7 @@ import {
   DIORAMA_HALF,
   DIORAMA_SIZE,
   GRID_SIZE,
+  PAINT_CHANNELS,
   type SculptBrush,
   type TerrainData,
 } from '../store/types';
@@ -39,32 +40,42 @@ export function sampleTerrainHeight(heights: Float32Array, x: number, z: number)
   return hx0 + (hx1 - hx0) * fz;
 }
 
-/** Sample normalized paint weight [0..1] for channel (0..3) at world (x, z) */
+/** Sample normalized paint weight [0..1] for global channel (0..7) at world (x, z) */
 export function samplePaintChannel(
   paint: Uint8Array,
   x: number,
   z: number,
-  channel: 0 | 1 | 2 | 3
+  channel: number
 ): number {
   const gx = Math.round(worldToGridCoord(x));
   const gz = Math.round(worldToGridCoord(z));
-  return paint[(gz * GRID_SIZE + gx) * 4 + channel] / 255;
+  return paint[(gz * GRID_SIZE + gx) * PAINT_CHANNELS + channel] / 255;
 }
 
-function normalizePaintVertex(paint: Uint8Array, idx: number, weights: [number, number, number, number]): void {
-  const sum = Math.max(0.0001, weights[0] + weights[1] + weights[2] + weights[3]);
-  const base = idx * 4;
-  paint[base] = Math.round((weights[0] / sum) * 255);
-  paint[base + 1] = Math.round((weights[1] / sum) * 255);
-  paint[base + 2] = Math.round((weights[2] / sum) * 255);
-  paint[base + 3] = Math.round((weights[3] / sum) * 255);
+/** Reads one vertex's paint weights as 0..1 floats */
+function readPaintVertex(paint: Uint8Array, idx: number): number[] {
+  const base = idx * PAINT_CHANNELS;
+  const w: number[] = new Array(PAINT_CHANNELS);
+  for (let c = 0; c < PAINT_CHANNELS; c++) w[c] = paint[base + c] / 255;
+  return w;
+}
+
+/** Writes weights back so the vertex's channels sum to ~255 */
+function normalizePaintVertex(paint: Uint8Array, idx: number, weights: number[]): void {
+  let sum = 0;
+  for (let c = 0; c < PAINT_CHANNELS; c++) sum += Math.max(0, weights[c]);
+  sum = Math.max(0.0001, sum);
+  const base = idx * PAINT_CHANNELS;
+  for (let c = 0; c < PAINT_CHANNELS; c++) {
+    paint[base + c] = Math.round((Math.max(0, weights[c]) / sum) * 255);
+  }
 }
 
 export function applyPaintBrush(
   terrain: TerrainData,
   worldX: number,
   worldZ: number,
-  channel: 0 | 1 | 2 | 3,
+  channel: number,
   radius: number,
   strength: number
 ): boolean {
@@ -85,16 +96,9 @@ export function applyPaintBrush(
       const t = 1 - dist / radius;
       const falloff = t * t * (3 - 2 * t) * Math.min(1, strength * 0.45);
       const idx = gz * GRID_SIZE + gx;
-      const base = idx * 4;
+      const w = readPaintVertex(paint, idx);
 
-      const w: [number, number, number, number] = [
-        paint[base] / 255,
-        paint[base + 1] / 255,
-        paint[base + 2] / 255,
-        paint[base + 3] / 255,
-      ];
-
-      for (let c = 0; c < 4; c++) {
+      for (let c = 0; c < PAINT_CHANNELS; c++) {
         const target = c === channel ? 1 : 0;
         w[c] = w[c] + (target - w[c]) * falloff;
       }
@@ -106,6 +110,15 @@ export function applyPaintBrush(
   return changed;
 }
 
+/** Global paint channels the Stream / Raise brushes use for ground, mossy bank & stream bed */
+export interface StreamPaintChannels {
+  ground: number;
+  bank: number;
+  bed: number;
+}
+
+export const WOODLAND_STREAM_PAINT: StreamPaintChannels = { ground: 0, bank: 1, bed: 3 };
+
 export function applySculptBrush(
   terrain: TerrainData,
   worldX: number,
@@ -113,8 +126,10 @@ export function applySculptBrush(
   brush: SculptBrush,
   radius: number,
   strength: number,
-  flattenTarget = 0.25
+  flattenTarget = 0.25,
+  streamPaint: StreamPaintChannels = WOODLAND_STREAM_PAINT
 ): boolean {
+  const { ground, bank, bed } = streamPaint;
   const { heights, paint, waterLevel } = terrain;
   const step = DIORAMA_SIZE / (GRID_SIZE - 1);
   const cellRadius = Math.ceil(radius / step);
@@ -141,14 +156,11 @@ export function applySculptBrush(
         const next = Math.min(MAX_TERRAIN_HEIGHT, curr + falloff * strength * 0.044);
         heights[idx] = next;
         // If lifting riverbed above water, gradually regrow grass/moss
-        if (next > waterLevel + 0.05 && paint[idx * 4 + 3] > 30) {
-          const base = idx * 4;
-          const w: [number, number, number, number] = [
-            paint[base] / 255 + falloff * 0.088,
-            paint[base + 1] / 255 + falloff * 0.044,
-            paint[base + 2] / 255,
-            Math.max(0, paint[base + 3] / 255 - falloff * 0.125),
-          ];
+        if (next > waterLevel + 0.05 && paint[idx * PAINT_CHANNELS + bed] > 30) {
+          const w = readPaintVertex(paint, idx);
+          w[ground] += falloff * 0.088;
+          w[bank] += falloff * 0.044;
+          w[bed] = Math.max(0, w[bed] - falloff * 0.125);
           normalizePaintVertex(paint, idx, w);
         }
         changed = true;
@@ -162,25 +174,20 @@ export function applySculptBrush(
         if (curr > targetBed) {
           heights[idx] = Math.max(targetBed, curr + (targetBed - curr) * blend);
         }
-        const base = idx * 4;
-        const w: [number, number, number, number] = [
-          paint[base] / 255,
-          paint[base + 1] / 255,
-          paint[base + 2] / 255,
-          paint[base + 3] / 255,
-        ];
+        const w = readPaintVertex(paint, idx);
         if (u > 0.32) {
           // Riverbed pebbles in the channel
           const pBlend = Math.min(1, falloff * 0.25);
-          w[0] *= 1 - pBlend;
-          w[1] *= 1 - pBlend * 0.6;
-          w[2] *= 1 - pBlend;
-          w[3] = Math.min(1, w[3] + pBlend);
+          for (let c = 0; c < PAINT_CHANNELS; c++) {
+            if (c === bed) continue;
+            w[c] *= c === bank ? 1 - pBlend * 0.6 : 1 - pBlend;
+          }
+          w[bed] = Math.min(1, w[bed] + pBlend);
         } else {
           // Lush damp moss rim along stream banks
           const mBlend = falloff * 0.175;
-          w[1] = Math.min(1, w[1] + mBlend);
-          w[0] *= 1 - mBlend * 0.5;
+          w[bank] = Math.min(1, w[bank] + mBlend);
+          w[ground] *= 1 - mBlend * 0.5;
         }
         normalizePaintVertex(paint, idx, w);
         changed = true;

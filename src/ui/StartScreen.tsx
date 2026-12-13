@@ -6,11 +6,14 @@ import {
   Pencil,
   Play,
   Plus,
+  Snowflake,
   Trash2,
   Trees,
   X,
 } from 'lucide-react';
 import { getBiome, listBiomes } from '../biomes/biomeRegistry';
+import type { BiomeDefinition } from '../biomes/types';
+import { listPresetsForBiome, type PresetDef } from '../store/presets';
 import { useDioramaStore } from '../store/useDioramaStore';
 import type { SavedDioramaSummary } from '../store/types';
 
@@ -249,6 +252,89 @@ function BlankMeadowIllustration() {
   );
 }
 
+/** Isometric snowy diorama block; with a frozen pond, cabin and bare tree for the showcase */
+function SnowfieldIllustration({ showcase = false }: { showcase?: boolean }) {
+  return (
+    <svg viewBox="0 0 180 135" className="h-full w-full" aria-hidden="true">
+      <defs>
+        <linearGradient id={showcase ? 'snowSkyA' : 'snowSkyB'} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#B9D3EE" />
+          <stop offset="100%" stopColor="#F3E6EA" />
+        </linearGradient>
+      </defs>
+      <rect width="180" height="135" fill={`url(#${showcase ? 'snowSkyA' : 'snowSkyB'})`} />
+      {/* Falling snow */}
+      <g fill="#FFFFFF" opacity="0.9">
+        <circle cx="24" cy="22" r="1.8" />
+        <circle cx="58" cy="14" r="1.4" />
+        <circle cx="96" cy="26" r="1.6" />
+        <circle cx="140" cy="16" r="1.8" />
+        <circle cx="160" cy="40" r="1.3" />
+        <circle cx="16" cy="52" r="1.4" />
+        <circle cx="124" cy="44" r="1.2" />
+      </g>
+      <g transform="translate(90, 78)">
+        {/* Frozen earth cutaway */}
+        <polygon points="-54,0 0,26 0,48 -54,22" fill="#94817A" stroke="#6E5E5A" strokeWidth="2" strokeLinejoin="round" />
+        <polygon points="54,0 0,26 0,48 54,22" fill="#7D6B66" stroke="#6E5E5A" strokeWidth="2" strokeLinejoin="round" />
+        {/* Snow blanket band on the cutaway with icicles */}
+        <polygon points="-54,0 0,26 0,33 -54,7" fill="#E4ECF7" />
+        <polygon points="54,0 0,26 0,33 54,7" fill="#D3DEEE" />
+        <path d="M-40,12 l2,6 l2,-6 M-20,22 l2,7 l2,-7 M20,22 l2,6 l2,-6 M38,13 l2,7 l2,-7" fill="#CFE6F5" stroke="#CFE6F5" strokeWidth="1.2" />
+        {/* Snowy top */}
+        <polygon points="0,-26 54,0 0,26 -54,0" fill="#F7FAFE" stroke="#BFCDE2" strokeWidth="2" strokeLinejoin="round" />
+        <ellipse cx="16" cy="6" rx="18" ry="7" fill="#DCE5F3" opacity="0.7" />
+        {showcase ? (
+          <g>
+            {/* Frozen pond */}
+            <ellipse cx="-12" cy="4" rx="22" ry="9" fill="#BFE3F2" stroke="#FFFFFF" strokeWidth="2.5" />
+            <path d="M-24,3 q8,-4 16,0 M-8,7 q6,-3 12,0" stroke="#FFFFFF" strokeWidth="1.4" fill="none" opacity="0.8" />
+            {/* Cabin */}
+            <g transform="translate(24,-14)">
+              <rect x="-9" y="-4" width="18" height="11" fill="#B88A63" stroke="#6E4A38" strokeWidth="1.2" />
+              <polygon points="-12,-4 0,-14 12,-4" fill="#FFFFFF" stroke="#BFCDE2" strokeWidth="1.2" />
+              <rect x="2" y="-1" width="5" height="4" fill="#FFD27A" />
+            </g>
+            {/* Bare tree */}
+            <g stroke="#7A6050" strokeWidth="1.6" strokeLinecap="round" fill="none">
+              <path d="M-34,-6 L-34,-30 M-34,-18 L-42,-28 M-34,-22 L-27,-32 M-42,-28 L-45,-33 M-27,-32 L-24,-36" />
+            </g>
+            {/* Snowman */}
+            <circle cx="8" cy="12" r="4.5" fill="#FFFFFF" stroke="#BFCDE2" strokeWidth="1" />
+            <circle cx="8" cy="5.5" r="3.2" fill="#FFFFFF" stroke="#BFCDE2" strokeWidth="1" />
+            <path d="M8,5.5 l3.5,0.6" stroke="#F08A2C" strokeWidth="1.3" />
+          </g>
+        ) : (
+          <g>
+            <circle cx="-16" cy="-4" r="2" fill="#FFFFFF" />
+            <path d="M-4,-12 L-2,-17 M-2,-12 L2,-16" stroke="#8C7262" strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M24,2 L26,-3 M26,2 L29,-2" stroke="#8C7262" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="12" cy="-8" r="2.4" fill="#D8342E" />
+          </g>
+        )}
+      </g>
+    </svg>
+  );
+}
+
+/** Picture for a starter preset card */
+function PresetPicture({ preset, baseUrl }: { preset: PresetDef; baseUrl: string }) {
+  const biome = getBiome(preset.biomeId);
+  if (biome.group === 'winter') return <SnowfieldIllustration showcase={preset.kind === 'showcase'} />;
+  if (preset.kind === 'blank') return <BlankMeadowIllustration />;
+  return (
+    <img
+      src={`${baseUrl}icons/icon-512.png`}
+      alt={preset.name}
+      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+    />
+  );
+}
+
+function BiomeIcon({ biome, className }: { biome: BiomeDefinition; className: string }) {
+  return biome.group === 'winter' ? <Snowflake className={className} /> : <Trees className={className} />;
+}
+
 export function StartScreen() {
   const savedWorlds = useDioramaStore((s) => s.savedWorlds);
   const worldsLoaded = useDioramaStore((s) => s.worldsLoaded);
@@ -269,6 +355,8 @@ export function StartScreen() {
   const baseUrl = import.meta.env.BASE_URL;
   const latestWorld: SavedDioramaSummary | undefined = savedWorlds[0];
   const activeBiome = getBiome(selectedBiomeId);
+  const biomePresets = listPresetsForBiome(selectedBiomeId);
+  const showcasePreset = biomePresets.find((p) => p.kind === 'showcase') ?? biomePresets[0];
 
   // Close open popovers/modals on Escape
   useEffect(() => {
@@ -288,7 +376,7 @@ export function StartScreen() {
     if (latestWorld) {
       void openSavedWorld(latestWorld.id);
     } else {
-      startNewWorld('enchanted_brook', selectedBiomeId);
+      startNewWorld(showcasePreset.id, selectedBiomeId);
     }
   };
 
@@ -305,7 +393,7 @@ export function StartScreen() {
     setEditingId(null);
   };
 
-  const handleCreateFromPreset = (preset: 'enchanted_brook' | 'blank') => {
+  const handleCreateFromPreset = (preset: string) => {
     setIsNewModalOpen(false);
     startNewWorld(preset, selectedBiomeId);
   };
@@ -360,10 +448,8 @@ export function StartScreen() {
                   boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 10px rgba(24,52,44,0.32)',
                 }}
               >
-                <Trees className="h-4 w-4 shrink-0" />
-                <span className="whitespace-nowrap leading-tight">
-                  {b.name.split(' ').pop()}
-                </span>
+                <BiomeIcon biome={b} className="h-4 w-4 shrink-0" />
+                <span className="whitespace-nowrap leading-tight">{b.shortName}</span>
               </button>
             );
           })}
@@ -387,17 +473,21 @@ export function StartScreen() {
               <button
                 type="button"
                 onClick={handlePlayHero}
-                aria-label={latestWorld ? `Open ${latestWorld.name}` : 'Start Enchanted Brook'}
+                aria-label={latestWorld ? `Open ${latestWorld.name}` : `Start ${showcasePreset.name}`}
                 className="group relative w-full max-w-[430px] rounded-[34px] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#4D8F5B]/45"
               >
                 {/* Decorative outer double-rimmed storybook cartouche */}
                 <div className="rounded-[34px] border-2 border-[#D4BC92] bg-[#FFFDF8] p-2.5 shadow-[0_12px_26px_rgba(74,56,30,0.15)] transition duration-200 group-hover:scale-[1.012] group-active:scale-[0.99]">
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[24px] border-2 border-[#E7D8B8] bg-[#DCEBE2]">
-                    <img
-                      src={latestWorld?.thumbnailDataUrl || `${baseUrl}icons/icon-512.png`}
-                      alt={latestWorld ? latestWorld.name : 'Enchanted Brook preview'}
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                    />
+                    {latestWorld?.thumbnailDataUrl || activeBiome.group !== 'winter' ? (
+                      <img
+                        src={latestWorld?.thumbnailDataUrl || `${baseUrl}icons/icon-512.png`}
+                        alt={latestWorld ? latestWorld.name : `${showcasePreset.name} preview`}
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <SnowfieldIllustration showcase />
+                    )}
                     {/* Soft warm vignette inside storybook window */}
                     <div
                       className="pointer-events-none absolute inset-0 rounded-[22px] shadow-[inset_0_0_24px_rgba(35,56,50,0.16)]"
@@ -408,7 +498,7 @@ export function StartScreen() {
 
                 {/* Little paper caption ribbon tucked neatly onto the bottom edge */}
                 <span className="font-hand absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-[#D4BC92] bg-[#FFFBF1] px-4 py-0.5 text-[18px] leading-snug text-[#233832] shadow-sm">
-                  {latestWorld ? latestWorld.name : 'Enchanted Brook'}
+                  {latestWorld ? latestWorld.name : showcasePreset.name}
                 </span>
               </button>
             </div>
@@ -454,39 +544,26 @@ export function StartScreen() {
               ) : savedWorlds.length === 0 ? (
                 /* Inviting starter Polaroids when no worlds are saved yet */
                 <div className="grid grid-cols-2 gap-5 sm:gap-6">
-                  <button
-                    type="button"
-                    onClick={() => startNewWorld('enchanted_brook', selectedBiomeId)}
-                    className="polaroid-card group relative flex flex-col p-2.5 pb-3 text-center"
-                    style={{ transform: 'rotate(-1.3deg)' }}
-                  >
-                    <span className="washi-tape washi-mint -top-2.5 left-3 -rotate-12" aria-hidden="true" />
-                    <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#DCEBE2]">
-                      <img
-                        src={`${baseUrl}icons/icon-512.png`}
-                        alt="Enchanted Brook"
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  {biomePresets.map((preset, i) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => startNewWorld(preset.id, selectedBiomeId)}
+                      className="polaroid-card group relative flex flex-col p-2.5 pb-3 text-center"
+                      style={{ transform: `rotate(${i % 2 === 0 ? '-1.3deg' : '1.2deg'})` }}
+                    >
+                      <span
+                        className={`washi-tape ${i % 2 === 0 ? 'washi-mint -top-2.5 left-3 -rotate-12' : 'washi-butter -top-2.5 right-3 rotate-12'}`}
+                        aria-hidden="true"
                       />
-                    </div>
-                    <span className="font-hand mt-2.5 truncate text-xl leading-tight text-[#233832]">
-                      Enchanted Brook
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => startNewWorld('blank', selectedBiomeId)}
-                    className="polaroid-card group relative flex flex-col p-2.5 pb-3 text-center"
-                    style={{ transform: 'rotate(1.2deg)' }}
-                  >
-                    <span className="washi-tape washi-butter -top-2.5 right-3 rotate-12" aria-hidden="true" />
-                    <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#E5F2EA]">
-                      <BlankMeadowIllustration />
-                    </div>
-                    <span className="font-hand mt-2.5 truncate text-xl leading-tight text-[#233832]">
-                      Fresh Meadow
-                    </span>
-                  </button>
+                      <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#DCEBE2]">
+                        <PresetPicture preset={preset} baseUrl={baseUrl} />
+                      </div>
+                      <span className="font-hand mt-2.5 truncate text-xl leading-tight text-[#233832]">
+                        {preset.name}
+                      </span>
+                    </button>
+                  ))}
 
                   <div className="col-span-2 mt-1 rounded-2xl border-2 border-dashed border-[#D7C39E] bg-[#F7ECD4]/75 px-4 py-3 text-center">
                     <p className="font-hand text-lg text-[#5B6F66]">
@@ -734,7 +811,7 @@ export function StartScreen() {
                           : 'border-[#DFCCA8] bg-[#F4E8CE] text-[#354B43] hover:bg-[#EADBB9]'
                       }`}
                     >
-                      <Trees className="h-4 w-4" />
+                      <BiomeIcon biome={b} className="h-4 w-4" />
                       <span>{b.name}</span>
                     </button>
                   );
@@ -744,41 +821,22 @@ export function StartScreen() {
 
             {/* Two visual Polaroid starter choices */}
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => handleCreateFromPreset('enchanted_brook')}
-                className="polaroid-card group flex flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
-              >
-                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#DCEBE2]">
-                  <img
-                    src={`${baseUrl}icons/icon-512.png`}
-                    alt="Enchanted Brook"
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
-                </div>
-                <span className="font-display mt-2.5 text-lg font-bold text-[#233832]">
-                  Enchanted Brook
-                </span>
-                <span className="text-xs font-semibold text-[#5B6F66]">
-                  Stream, lantern bridge & woodland friends
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleCreateFromPreset('blank')}
-                className="polaroid-card group flex flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
-              >
-                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#E5F2EA]">
-                  <BlankMeadowIllustration />
-                </div>
-                <span className="font-display mt-2.5 text-lg font-bold text-[#233832]">
-                  Fresh Meadow
-                </span>
-                <span className="text-xs font-semibold text-[#5B6F66]">
-                  An open mossy square to build from scratch
-                </span>
-              </button>
+              {biomePresets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleCreateFromPreset(preset.id)}
+                  className="polaroid-card group flex flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
+                >
+                  <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#DCEBE2]">
+                    <PresetPicture preset={preset} baseUrl={baseUrl} />
+                  </div>
+                  <span className="font-display mt-2.5 text-lg font-bold text-[#233832]">
+                    {preset.name}
+                  </span>
+                  <span className="text-xs font-semibold text-[#5B6F66]">{preset.subtitle}</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

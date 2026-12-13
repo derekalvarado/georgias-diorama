@@ -8,18 +8,21 @@ import {
   Equal,
   Flower2,
   Lamp,
+  Leaf,
   Mountain,
   MousePointer2,
   Paintbrush,
   PawPrint,
+  Snowflake,
   Sparkles,
   Sun,
   Trees,
   Waves,
   Wind,
 } from 'lucide-react';
-import { getBiome } from '../biomes/biomeRegistry';
-import { getCatalogItemsForBiome } from '../catalog/catalogRegistry';
+import { getBiome, getPaintLayer, getPaintLayersForGroup, SCENE_GROUPS } from '../biomes/biomeRegistry';
+import type { SceneGroupId } from '../biomes/types';
+import { getCatalogItemsForGroup } from '../catalog/catalogRegistry';
 import { renderCatalogThumbnail } from '../catalog/thumbnailRenderer';
 import { useDioramaStore } from '../store/useDioramaStore';
 import type { CatalogCategory, SculptBrush, ToolMode } from '../store/types';
@@ -60,6 +63,11 @@ const BUILD_CATEGORIES: Array<{ id: CatalogCategory; label: string; icon: typeof
   { id: 'animals', label: 'Animals', icon: PawPrint },
 ];
 
+const GROUP_ICONS: Record<SceneGroupId, typeof Leaf> = {
+  forest: Leaf,
+  winter: Snowflake,
+};
+
 const LIGHT_PRESETS = [
   { label: 'Dawn', hour: 6.1 },
   { label: 'Morning', hour: 9.2 },
@@ -96,6 +104,10 @@ export function ToolDock() {
   const brushStrength = useDioramaStore((s) => s.brushStrength);
   const setBrushStrength = useDioramaStore((s) => s.setBrushStrength);
 
+  const paintGroup = useDioramaStore((s) => s.paintGroup);
+  const setPaintGroup = useDioramaStore((s) => s.setPaintGroup);
+  const buildGroup = useDioramaStore((s) => s.buildGroup);
+  const setBuildGroup = useDioramaStore((s) => s.setBuildGroup);
   const buildCategory = useDioramaStore((s) => s.buildCategory);
   const setBuildCategory = useDioramaStore((s) => s.setBuildCategory);
   const activeCatalogId = useDioramaStore((s) => s.activeCatalogId);
@@ -104,11 +116,12 @@ export function ToolDock() {
   const lighting = useDioramaStore((s) => s.lighting);
   const setLighting = useDioramaStore((s) => s.setLighting);
 
-  const biome = getBiome(biomeId);
+  const isSnowy = getBiome(biomeId).particleStyle === 'snowflakes';
   const categoryItems = useMemo(
-    () => getCatalogItemsForBiome(biomeId, buildCategory),
-    [biomeId, buildCategory]
+    () => getCatalogItemsForGroup(buildGroup, buildCategory),
+    [buildGroup, buildCategory]
   );
+  const groupPaintLayers = useMemo(() => getPaintLayersForGroup(paintGroup), [paintGroup]);
 
   // Lazily render crisp 3D miniature thumbnails for visible catalog items
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -133,7 +146,7 @@ export function ToolDock() {
     };
   }, [toolMode, categoryItems, thumbs]);
 
-  const activePaintLayer = biome.paintLayers[paintChannel] ?? biome.paintLayers[0];
+  const activePaintLayer = getPaintLayer(paintChannel);
   const activeCategoryDef =
     BUILD_CATEGORIES.find((c) => c.id === buildCategory) ?? BUILD_CATEGORIES[0];
 
@@ -203,6 +216,38 @@ export function ToolDock() {
       </div>
     );
   };
+
+  // Forest leaf / snowflake sub-tabs shared by the Paint and Build pickers (48px touch targets)
+  const renderGroupTabs = (
+    active: SceneGroupId,
+    onPick: (g: SceneGroupId) => void,
+    accent: { bg: string; lip: string }
+  ) => (
+    <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F4E8CE]/95 p-1" role="tablist" aria-label="Scene group">
+      {SCENE_GROUPS.map((g) => {
+        const Icon = GROUP_ICONS[g.id];
+        const on = active === g.id;
+        return (
+          <button
+            key={g.id}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-label={g.label}
+            title={g.label}
+            onClick={() => onPick(g.id)}
+            className={`flex h-12 min-w-[48px] items-center justify-center gap-1.5 rounded-lg text-xs font-extrabold transition active:scale-95 ${
+              on ? 'text-[#FFFDF8]' : 'text-[#354B43] hover:bg-[#EADBB9]'
+            }`}
+            style={on ? { backgroundColor: accent.bg, boxShadow: `0 2px 0 ${accent.lip}` } : undefined}
+          >
+            <Icon className="h-5 w-5" />
+            <span>{g.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   // Compact contextual drawer contents
   const renderDrawer = () => {
@@ -303,6 +348,8 @@ export function ToolDock() {
         >
           {renderDrawerHeader('Paint')}
 
+          {renderGroupTabs(paintGroup, setPaintGroup, { bg: '#233832', lip: '#13221D' })}
+
           <div
             className={
               isSideRail
@@ -310,8 +357,8 @@ export function ToolDock() {
                 : 'grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:justify-center'
             }
           >
-            {biome.paintLayers.map((layer, idx) => {
-              const ch = idx as 0 | 1 | 2 | 3;
+            {groupPaintLayers.map((layer) => {
+              const ch = layer.channel;
               const active = paintChannel === ch;
               return (
                 <button
@@ -373,6 +420,9 @@ export function ToolDock() {
               );
             })}
           </div>
+
+          {/* Forest / Snow sub-tabs */}
+          {renderGroupTabs(buildGroup, setBuildGroup, { bg: '#E86A58', lip: '#C44C3B' })}
 
           {/* Compact 3D Miniature Sticker Grid (side rail) or Tight Horizontal Strip (portrait) */}
           <div
@@ -502,8 +552,12 @@ export function ToolDock() {
                 : 'bg-[#F4E8CE]/90 text-[#5B6F66]'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            <span>Fireflies</span>
+            {isSnowy ? (
+              <Snowflake className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{isSnowy ? 'Snowfall' : 'Fireflies'}</span>
           </button>
 
           <button

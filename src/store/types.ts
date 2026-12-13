@@ -4,10 +4,15 @@ export const DIORAMA_SIZE = 12;
 export const DIORAMA_HALF = DIORAMA_SIZE / 2;
 export const BASE_BOTTOM_Y = -2.25;
 export const CURRENT_SCHEMA_VERSION = 1;
+/**
+ * Paint weights per vertex. Channels 0..3 are the forest layers (the original
+ * schemaVersion 1 RGBA splat), channels 4..7 the winter layers.
+ */
+export const PAINT_CHANNELS = 8;
 
 export interface TerrainData {
   heights: Float32Array;
-  /** RGBA weights (4 bytes per vertex) corresponding to active biome's 4 paintLayers */
+  /** PAINT_CHANNELS weights per vertex (forest 0..3, winter 4..7), summing to ~255 */
   paint: Uint8Array;
   waterLevel: number;
 }
@@ -34,7 +39,10 @@ export interface LightingSettings {
 
 export interface SerializedTerrainData {
   heights: number[];
+  /** Forest layer weights, 4 per vertex (unchanged schemaVersion 1 layout) */
   paint: number[];
+  /** Winter layer weights, 4 per vertex. Absent in older saves (treated as zero). */
+  paint2?: number[];
   waterLevel: number;
 }
 
@@ -80,22 +88,52 @@ export function cloneTerrainData(t: TerrainData): TerrainData {
   };
 }
 
+export function createPaintBuffer(): Uint8Array {
+  return new Uint8Array(VERTEX_COUNT * PAINT_CHANNELS);
+}
+
+/** Splits the 8-channel paint buffer into two 4-channel halves (forest, winter) */
+export function splitPaint(paint: Uint8Array): [Uint8Array, Uint8Array] {
+  const a = new Uint8Array(VERTEX_COUNT * 4);
+  const b = new Uint8Array(VERTEX_COUNT * 4);
+  for (let i = 0; i < VERTEX_COUNT; i++) {
+    const src = i * PAINT_CHANNELS;
+    const dst = i * 4;
+    a[dst] = paint[src];
+    a[dst + 1] = paint[src + 1];
+    a[dst + 2] = paint[src + 2];
+    a[dst + 3] = paint[src + 3];
+    b[dst] = paint[src + 4];
+    b[dst + 1] = paint[src + 5];
+    b[dst + 2] = paint[src + 6];
+    b[dst + 3] = paint[src + 7];
+  }
+  return [a, b];
+}
+
 export function serializeTerrain(t: TerrainData): SerializedTerrainData {
+  const [forest, winter] = splitPaint(t.paint);
   return {
     heights: Array.from(t.heights, (v) => Math.round(v * 1000) / 1000),
-    paint: Array.from(t.paint),
+    paint: Array.from(forest),
+    paint2: Array.from(winter),
     waterLevel: t.waterLevel,
   };
 }
 
 export function deserializeTerrain(s: SerializedTerrainData): TerrainData {
   const heights = new Float32Array(VERTEX_COUNT);
-  const paint = new Uint8Array(VERTEX_COUNT * 4);
+  const paint = createPaintBuffer();
   for (let i = 0; i < Math.min(VERTEX_COUNT, s.heights.length); i++) {
     heights[i] = s.heights[i];
   }
-  for (let i = 0; i < Math.min(VERTEX_COUNT * 4, s.paint.length); i++) {
-    paint[i] = s.paint[i];
+  const forest = s.paint ?? [];
+  const winter = s.paint2 ?? [];
+  for (let v = 0; v < VERTEX_COUNT; v++) {
+    for (let c = 0; c < 4; c++) {
+      paint[v * PAINT_CHANNELS + c] = forest[v * 4 + c] ?? 0;
+      paint[v * PAINT_CHANNELS + 4 + c] = winter[v * 4 + c] ?? 0;
+    }
   }
   return {
     heights,
