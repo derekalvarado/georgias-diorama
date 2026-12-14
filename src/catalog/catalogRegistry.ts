@@ -56,6 +56,7 @@ import {
   buildSnowyBoulder,
   buildSnowyBoulderPile,
   buildSnowyLog,
+  buildSnowyPine,
   buildSnowyShrub,
 } from './builders/winterBuilders';
 import {
@@ -324,6 +325,15 @@ export const WINTER_CATALOG_PACK: CatalogPack = {
   name: 'Winter Wonderland',
   group: 'winter',
   items: [
+    {
+      id: 'snowy_pine',
+      name: 'Snowy Pine',
+      category: 'trees',
+      packId: 'winter',
+      defaultScale: 1.0,
+      build: buildSnowyPine,
+      animate: animateTreeSway,
+    },
     { id: 'bare_oak', name: 'Bare Oak', category: 'trees', packId: 'winter', defaultScale: 1.0, build: buildBareOak },
     { id: 'bare_birch', name: 'Bare Birch', category: 'trees', packId: 'winter', defaultScale: 1.0, build: buildBareBirch },
     { id: 'bare_maple', name: 'Bare Maple', category: 'trees', packId: 'winter', defaultScale: 1.0, build: buildBareMaple },

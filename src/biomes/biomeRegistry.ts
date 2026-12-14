@@ -39,7 +39,7 @@ export interface GlobalPaintLayer extends TerrainLayerDef {
   group: SceneGroupId;
 }
 
-export function getPaintLayersForGroup(group: SceneGroupId): GlobalPaintLayer[] {
+function getAllGroupPaintLayers(group: SceneGroupId): GlobalPaintLayer[] {
   const biome = getBiomeForGroup(group);
   return biome.paintLayers.map((layer, i) => ({
     ...layer,
@@ -48,9 +48,14 @@ export function getPaintLayersForGroup(group: SceneGroupId): GlobalPaintLayer[] 
   }));
 }
 
-/** All 8 paint layers in global channel order (forest 0..3, winter 4..7) */
+/** Paint layers shown in the Paint catalog for a scene group (excludes hidden legacy channels). */
+export function getPaintLayersForGroup(group: SceneGroupId): GlobalPaintLayer[] {
+  return getAllGroupPaintLayers(group).filter((layer) => !layer.hidden);
+}
+
+/** All 8 paint layers in global channel order (forest 0..3, winter 4..7) for GPU splatting. */
 export function listAllPaintLayers(): GlobalPaintLayer[] {
-  return SCENE_GROUPS.flatMap((g) => getPaintLayersForGroup(g.id)).sort(
+  return SCENE_GROUPS.flatMap((g) => getAllGroupPaintLayers(g.id)).sort(
     (a, b) => a.channel - b.channel
   );
 }

@@ -27,6 +27,7 @@ export const WINTER_BIOME: BiomeDefinition = {
       textureRecipe: 'frosted_moss',
       roughness: 0.9,
       supportsScatter: true,
+      hidden: true,
     },
     {
       id: 'snowy_path',

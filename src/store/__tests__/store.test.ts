@@ -81,12 +81,14 @@ describe('diorama store, serialization & biome extensibility', () => {
 });
 
 describe('winter wonderland', () => {
-  it('registers the winter biome with 4 snow-group paint layers on channels 4..7', async () => {
+  it('registers the winter biome with snow-group paint layers on channels 4..7 (hiding frosted moss from catalog)', async () => {
     const { listAllPaintLayers, getPaintLayersForGroup } = await import('../../biomes/biomeRegistry');
     const winter = getBiome('winter');
     expect(winter.name).toBe('Winter Wonderland');
     expect(winter.waterStyle.frozen).toBe(true);
-    expect(getPaintLayersForGroup('winter').map((l) => l.channel)).toEqual([4, 5, 6, 7]);
+    const visibleWinterPaint = getPaintLayersForGroup('winter');
+    expect(visibleWinterPaint.map((l) => l.channel)).toEqual([4, 6, 7]);
+    expect(visibleWinterPaint.map((l) => l.id)).not.toContain('frosted_moss');
     expect(listAllPaintLayers().length).toBe(8);
   });
 
@@ -98,21 +100,29 @@ describe('winter wonderland', () => {
     );
     expect(animals).not.toContain('penguin');
     const trees = getCatalogItemsForGroup('winter', 'trees').map((i) => i.id);
-    expect(trees).toEqual(['bare_oak', 'bare_birch', 'bare_maple']);
+    expect(trees).toEqual(['snowy_pine', 'bare_oak', 'bare_birch', 'bare_maple']);
+    expect(getCatalogItem('snowy_pine')?.animate).toBeDefined();
     expect(getCatalogItemsForGroup('forest', 'animals').map((i) => i.id)).toContain('white_bunny');
     expect(getCatalogItem('white_bunny')?.packId).toBe('woodland');
   });
 
   it('starts a Frozen Pond world whose objects all exist in the catalog', async () => {
     const { getCatalogItem } = await import('../../catalog/catalogRegistry');
+    const { sampleTerrainHeight } = await import('../../engine/terrainMath');
     useDioramaStore.getState().startNewWorld('frozen_pond', 'winter');
     const s = useDioramaStore.getState();
     expect(s.biomeId).toBe('winter');
     expect(s.paintGroup).toBe('winter');
     expect(s.buildGroup).toBe('winter');
     expect(s.paintChannel).toBe(4);
+    expect(s.placedObjects.some((obj) => obj.catalogId === 'snowy_pine')).toBe(true);
     for (const obj of s.placedObjects) {
-      expect(getCatalogItem(obj.catalogId), obj.catalogId).toBeDefined();
+      const def = getCatalogItem(obj.catalogId);
+      expect(def, obj.catalogId).toBeDefined();
+      if (!def?.floatsOnWater && !def?.bridgesWater && obj.catalogId !== 'snowy_boulder') {
+        const groundY = sampleTerrainHeight(s.terrain.heights, obj.x, obj.z);
+        expect(groundY, `${obj.catalogId} at (${obj.x}, ${obj.z})`).toBeGreaterThan(s.terrain.waterLevel + 0.03);
+      }
     }
   });
 

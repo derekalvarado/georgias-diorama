@@ -335,6 +335,199 @@ export function buildBareMaple(seed: number): THREE.Group {
   return buildBareTree(seed, BARE_MAPLE, makeBarkMat('#A08878'));
 }
 
+/**
+ * Storybook snow-laden evergreen pine: deep winter spruce boughs draped in thick,
+ * cushioned snow blankets with dark needles peeking beneath each scalloped tier.
+ */
+export function buildSnowyPine(seed: number): THREE.Group {
+  const rng = mulberry32(seed + 3101);
+  const root = new THREE.Group();
+  const barkMat = makeBarkMat('#8C6E56');
+
+  // Warm frosted trunk with subtle natural lean
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.21, 1.05, 8), barkMat);
+  trunk.position.y = 0.5;
+  trunk.rotation.z = (rng() - 0.5) * 0.05;
+  trunk.rotation.x = (rng() - 0.5) * 0.04;
+  root.add(trunk);
+
+  // Soft snowdrift hugging the base of the trunk (stays planted while canopy sways)
+  const driftGeo = new THREE.SphereGeometry(0.48, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2);
+  const driftPos = driftGeo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < driftPos.count; i++) {
+    const vx = driftPos.getX(i);
+    const vy = driftPos.getY(i);
+    const vz = driftPos.getZ(i);
+    const ang = Math.atan2(vz, vx);
+    const bump = 1 + Math.sin(ang * 3 + seed) * 0.08 + Math.cos(ang * 2 - seed * 0.7) * 0.06;
+    driftPos.setXYZ(i, vx * bump, vy * 0.28, vz * bump);
+  }
+  driftGeo.computeVertexNormals();
+  const baseDrift = new THREE.Mesh(driftGeo, getSnowMat());
+  baseDrift.position.y = -0.02;
+  root.add(baseDrift);
+
+  // Swaying evergreen crown (matches Woodland Pine's sway_canopy convention)
+  const canopy = new THREE.Group();
+  canopy.name = 'sway_canopy';
+  canopy.position.y = 0.72;
+  root.add(canopy);
+
+  const tiers = [
+    { y: 0.34, r: 0.94, h: 0.9, lobes: 7, col: '#274E3E', snowRatio: 0.76 },
+    { y: 0.82, r: 0.79, h: 0.86, lobes: 6, col: '#2F5C49', snowRatio: 0.78 },
+    { y: 1.28, r: 0.63, h: 0.82, lobes: 6, col: '#386B54', snowRatio: 0.8 },
+    { y: 1.71, r: 0.45, h: 0.74, lobes: 5, col: '#447D61', snowRatio: 0.82 },
+    { y: 2.1, r: 0.28, h: 0.62, lobes: 5, col: '#528F6E', snowRatio: 0.84 },
+  ];
+
+  const snowGeos: THREE.BufferGeometry[] = [];
+  const coneGeos: THREE.BufferGeometry[] = [];
+  const rotMat = new THREE.Matrix4();
+  const transMat = new THREE.Matrix4();
+
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    const phase = i * 1.45 + rng() * 1.2;
+    const tierRot = rng() * Math.PI * 2;
+
+    const evalGreen = (ang: number, u: number) => {
+      const wave = Math.sin(ang * t.lobes + phase);
+      const wave2 = Math.cos(ang * (t.lobes - 2) - phase * 0.7);
+      const radialScallop = 1 + wave * 0.13 + wave2 * 0.04;
+      const droop = Math.max(0, wave) * 0.085 + 0.04 + wave2 * 0.015;
+      const sFactor = 1 - u * 0.82;
+      const bell = 1 + (1 - u) * (1 - u) * 0.12;
+      const r = t.r * (1 - u) * bell * (1 + (radialScallop - 1) * sFactor);
+      const y = -t.h * 0.5 + u * t.h - (1 - u) * (1 - u) * droop;
+      return { r, y, wave, wave2 };
+    };
+
+    // 1. Scalloped evergreen bough tier
+    const boughGeo = new THREE.ConeGeometry(t.r, t.h, 18, 4);
+    const bPos = boughGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let v = 0; v < bPos.count; v++) {
+      const vx = bPos.getX(v);
+      const vy = bPos.getY(v);
+      const vz = bPos.getZ(v);
+      const rad = Math.hypot(vx, vz);
+      if (rad < 1e-4) {
+        // Keep bottom cap center tucked slightly inside; apex stays centered
+        if (vy < 0) bPos.setY(v, -t.h * 0.5 + 0.03);
+        continue;
+      }
+      const ang = Math.atan2(vz, vx);
+      const u = THREE.MathUtils.clamp((vy + t.h * 0.5) / t.h, 0, 1);
+      const g = evalGreen(ang, u);
+      bPos.setXYZ(v, Math.cos(ang) * g.r, g.y, Math.sin(ang) * g.r);
+    }
+    boughGeo.computeVertexNormals();
+    const boughMesh = new THREE.Mesh(boughGeo, makeFoliageMat(t.col, 0.86));
+    boughMesh.position.y = t.y;
+    boughMesh.rotation.y = tierRot;
+    canopy.add(boughMesh);
+
+    // 2. Thick, cushioned snow mantle draped cleanly over the bough tier
+    const mantleGeo = new THREE.ConeGeometry(1, 1, 18, 5);
+    const mPos = mantleGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let v = 0; v < mPos.count; v++) {
+      const vx = mPos.getX(v);
+      const vy = mPos.getY(v);
+      const vz = mPos.getZ(v);
+      const rad = Math.hypot(vx, vz);
+      const s = THREE.MathUtils.clamp(vy + 0.5, 0, 1);
+
+      if (rad < 1e-4) {
+        if (s > 0.5) {
+          mPos.setXYZ(v, 0, t.h * 0.5 + 0.052, 0);
+        } else {
+          // Bottom cap center sits safely inside the green tier
+          mPos.setXYZ(v, 0, -t.h * 0.15, 0);
+        }
+        continue;
+      }
+
+      const ang = Math.atan2(vz, vx);
+      const wave = Math.sin(ang * t.lobes + phase);
+      const wave2 = Math.cos(ang * (t.lobes - 2) - phase * 0.7);
+      const uStart = THREE.MathUtils.clamp(1 - t.snowRatio - wave * 0.065 + wave2 * 0.025, 0.09, 0.34);
+
+      let u: number;
+      let radialOffset: number;
+      let yOffset: number;
+
+      if (s < 0.05) {
+        // Bottom tuck ring curls inward into the needles so the snow lip looks plump & solid
+        u = uStart + 0.025;
+        radialOffset = -0.025;
+        yOffset = -0.008;
+      } else if (s < 0.25) {
+        // Cushioned snow lip resting over the scalloped bough lobes
+        u = uStart;
+        const pillow = Math.max(0, wave) * 0.022;
+        radialOffset = 0.048 + pillow;
+        yOffset = 0.028 + pillow * 0.7;
+      } else {
+        // Smooth snow blanket up the upper bough slope
+        const bodyT = (s - 0.2) / 0.8;
+        u = THREE.MathUtils.lerp(uStart, 1.0, bodyT);
+        const thick = THREE.MathUtils.lerp(0.054, 0.032, bodyT);
+        const pillow = Math.max(0, wave) * 0.02 * (1 - bodyT);
+        radialOffset = (thick * 0.88 + pillow) * (1 - bodyT * 0.7);
+        yOffset = thick * 1.12 + pillow * 0.65;
+      }
+
+      const g = evalGreen(ang, u);
+      const rSnow = Math.max(0.002, g.r + radialOffset);
+      mPos.setXYZ(v, Math.cos(ang) * rSnow, g.y + yOffset, Math.sin(ang) * rSnow);
+    }
+    rotMat.makeRotationY(tierRot);
+    transMat.makeTranslation(0, t.y, 0);
+    mantleGeo.applyMatrix4(rotMat);
+    mantleGeo.applyMatrix4(transMat);
+    mantleGeo.computeVertexNormals();
+    snowGeos.push(mantleGeo);
+
+    // 3. Subtle warm pinecones peeking out beneath the lower two bough skirts
+    if (i < 2) {
+      const count = i === 0 ? 4 : 3;
+      for (let c = 0; c < count; c++) {
+        const a = tierRot + ((c + 0.35 + rng() * 0.35) / count) * Math.PI * 2;
+        const dist = t.r * 0.76;
+        const pc = new THREE.SphereGeometry(0.042, 7, 6);
+        pc.scale(0.72, 1.32, 0.72);
+        pc.translate(Math.cos(a) * dist, t.y - t.h * 0.44, Math.sin(a) * dist);
+        coneGeos.push(pc);
+      }
+    }
+  }
+
+  // Blend a subtle snow cap into the top spire tip so it reads soft, not needle-sharp
+  const topTuft = new THREE.SphereGeometry(0.055, 10, 8);
+  topTuft.scale(0.9, 1.05, 0.9);
+  topTuft.translate(0, 2.1 + 0.31 - 0.01, 0);
+  snowGeos.push(topTuft);
+
+  const mergedSnow = mergeGeometries(snowGeos, false);
+  snowGeos.forEach((g) => g.dispose());
+  if (mergedSnow) {
+    const snowMesh = new THREE.Mesh(mergedSnow, getSnowMat());
+    snowMesh.name = 'snowy_pine_snow';
+    canopy.add(snowMesh);
+  }
+
+  if (coneGeos.length > 0) {
+    const mergedCones = mergeGeometries(coneGeos, false);
+    coneGeos.forEach((g) => g.dispose());
+    if (mergedCones) {
+      canopy.add(new THREE.Mesh(mergedCones, stdMat('#6E4730', 0.82)));
+    }
+  }
+
+  enableShadows(root);
+  return root;
+}
+
 // ─── Bushes ──────────────────────────────────────────────────────────────────
 
 /** Glossy dark holly with red berries and a little snow on top */

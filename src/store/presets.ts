@@ -338,11 +338,14 @@ export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
   ): PlacedObject => ({ id: createId('obj'), catalogId, x, z, yOffset: 0, rotation, scale, seed });
 
   const placedObjects: PlacedObject[] = [
-    // Bare twiggy trees framing the back and sides
-    o('bare_oak', -4.3, -3.6, 0.4, 1.15, 601),
-    o('bare_birch', -2.5, -4.5, 1.2, 1.0, 602),
+    // Snowy pines and bare twiggy trees framing the back and sides
+    o('snowy_pine', -3.4, -4.8, 2.1, 1.06, 609),
+    o('snowy_pine', 2.2, -4.7, 1.5, 0.94, 610),
+    o('snowy_pine', 4.8, -4.6, 0.8, 1.1, 608),
+    o('bare_oak', -4.4, -3.5, 0.4, 1.15, 601),
+    o('bare_birch', -2.0, -4.6, 1.2, 1.0, 602),
     o('bare_maple', -0.4, -4.6, 2.3, 1.05, 603),
-    o('bare_birch', 1.2, -4.2, 0.2, 0.9, 604),
+    o('bare_birch', 0.9, -4.3, 0.2, 0.9, 604),
     o('bare_oak', 5.0, 0.6, 2.8, 1.05, 605),
     o('bare_maple', -4.9, 0.4, 1.7, 0.95, 606),
     o('bare_birch', 4.7, 3.8, 0.9, 0.92, 607),
@@ -367,7 +370,7 @@ export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
 
     // Winter friends
     o('reindeer', -2.6, -1.3, 0.95, 1.0, 1001),
-    o('snow_bunny', 0.9, 2.6, -1.0, 1.0, 1002),
+    o('snow_bunny', 1.45, 3.65, -1.2, 1.0, 1002),
     o('snow_bunny', -0.1, 5.0, 2.2, 0.9, 1003),
     o('lemming', 3.5, 0.9, -2.2, 1.0, 1004),
     o('arctic_fox', -4.0, 1.4, 0.4, 1.0, 1005),

@@ -5,6 +5,8 @@ export interface TerrainLayerDef {
   textureRecipe: string;
   roughness: number;
   supportsScatter: boolean;
+  /** Keep bound in the GPU splat texture for save compatibility, but omit from the Paint catalog */
+  hidden?: boolean;
 }
 
 export interface BiomeWaterStyle {
