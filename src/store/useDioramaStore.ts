@@ -2,10 +2,18 @@ import { create } from 'zustand';
 import { DEFAULT_BIOME_ID, getBiome } from '../biomes/biomeRegistry';
 import type { SceneGroupId } from '../biomes/types';
 import {
+  CAMERA_DEFAULT_FOV,
+  CAMERA_EDGE_LIMIT,
+  CAMERA_HEIGHTS,
+  CAMERA_MAX_FOV,
+  CAMERA_MAX_PITCH,
+  CAMERA_MIN_FOV,
+  CAMERA_MIN_PITCH,
   cloneTerrainData,
   createId,
   deserializeTerrain,
   type AppScreen,
+  type CameraPlacement,
   type CatalogCategory,
   type HistorySnapshot,
   type LightingSettings,
@@ -61,6 +69,15 @@ export interface DioramaStoreState {
   activeCatalogId: string;
   selectedObjectId: string | null;
 
+  /** The one look-through camera (null until Georgia places it) */
+  camera: CameraPlacement | null;
+  /** The camera is selected (shows its selection bar instead of an item's) */
+  isCameraSelected: boolean;
+  /** Next tap on the ground drops the camera */
+  isPlacingCamera: boolean;
+  /** Seeing the world through the placed camera */
+  isCameraView: boolean;
+
   undoStack: HistorySnapshot[];
   redoStack: HistorySnapshot[];
 
@@ -103,6 +120,16 @@ export interface DioramaStoreState {
   updatePlacedObject: (id: string, patch: Partial<PlacedObject>, recordHistory?: boolean) => void;
   duplicateSelectedObject: () => void;
   deleteSelectedObject: () => void;
+
+  // Look-through camera
+  setPlacingCamera: (placing: boolean) => void;
+  /** Drops (or moves) the single camera, recording undo history */
+  placeCamera: (x: number, z: number, yaw: number) => void;
+  updateCamera: (patch: Partial<CameraPlacement>, recordHistory?: boolean) => void;
+  removeCamera: () => void;
+  setCameraSelected: (selected: boolean) => void;
+  enterCameraView: () => void;
+  exitCameraView: () => void;
 }
 
 const initialPreset = createEnchantedBrookPreset(DEFAULT_BIOME_ID);
@@ -127,13 +154,37 @@ function groupDefaultsForBiome(biomeId: string) {
   };
 }
 
-function captureSnapshot(terrain: TerrainData, placedObjects: PlacedObject[]): HistorySnapshot {
+function captureSnapshot(
+  terrain: TerrainData,
+  placedObjects: PlacedObject[],
+  camera: CameraPlacement | null
+): HistorySnapshot {
   return {
     heights: new Float32Array(terrain.heights),
     paint: new Uint8Array(terrain.paint),
     placedObjects: placedObjects.map((o) => ({ ...o })),
+    camera: camera ? { ...camera } : null,
   };
 }
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+function cleanCameraPatch(c: CameraPlacement): CameraPlacement {
+  return {
+    ...c,
+    x: clamp(c.x, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
+    z: clamp(c.z, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
+    pitch: clamp(c.pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH),
+    fov: clamp(c.fov, CAMERA_MIN_FOV, CAMERA_MAX_FOV),
+  };
+}
+
+/** Camera interaction state cleared whenever a world opens or closes */
+const CAMERA_UI_RESET = {
+  isCameraSelected: false,
+  isPlacingCamera: false,
+  isCameraView: false,
+} as const;
 
 export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   screen: 'menu',
@@ -166,6 +217,9 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   activeCatalogId: 'oak_tree',
   selectedObjectId: null,
 
+  camera: null,
+  ...CAMERA_UI_RESET,
+
   undoStack: [],
   redoStack: [],
 
@@ -192,6 +246,8 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       terrain: cloneTerrainData(preset.terrain),
       placedObjects: preset.placedObjects.map((o) => ({ ...o })),
       lighting: { ...preset.lighting },
+      camera: null,
+      ...CAMERA_UI_RESET,
       terrainRevision: s.terrainRevision + 1,
       selectedObjectId: null,
       toolMode: 'view',
@@ -218,6 +274,8 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       terrain,
       placedObjects: rec.placedObjects.map((o) => ({ ...o })),
       lighting: { ...rec.lighting },
+      camera: rec.camera ? { ...rec.camera } : null,
+      ...CAMERA_UI_RESET,
       terrainRevision: s.terrainRevision + 1,
       selectedObjectId: null,
       toolMode: 'view',
@@ -242,6 +300,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       terrain: s.terrain,
       placedObjects: s.placedObjects,
       lighting: s.lighting,
+      camera: s.camera,
     });
     const list = await listSavedDioramas();
     set({
@@ -257,6 +316,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       screen: 'menu',
       selectedObjectId: null,
       isUiHidden: false,
+      ...CAMERA_UI_RESET,
     });
   },
 
@@ -286,6 +346,8 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       toolMode: mode,
       isToolDrawerOpen: mode !== 'view',
       selectedObjectId: mode === 'sculpt' || mode === 'paint' ? null : s.selectedObjectId,
+      isCameraSelected: mode === 'sculpt' || mode === 'paint' ? false : s.isCameraSelected,
+      isPlacingCamera: false,
     })),
 
   setToolDrawerOpen: (isToolDrawerOpen) => set({ isToolDrawerOpen }),
@@ -306,8 +368,13 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   setBrushSize: (brushSize) => set({ brushSize }),
   setBrushStrength: (brushStrength) => set({ brushStrength }),
   setBuildCategory: (buildCategory) => set({ buildCategory }),
-  setActiveCatalogId: (activeCatalogId) => set({ activeCatalogId, toolMode: 'build', selectedObjectId: null }),
-  setSelectedObjectId: (selectedObjectId) => set({ selectedObjectId }),
+  setActiveCatalogId: (activeCatalogId) =>
+    set({ activeCatalogId, toolMode: 'build', selectedObjectId: null, isCameraSelected: false, isPlacingCamera: false }),
+  setSelectedObjectId: (selectedObjectId) =>
+    set((s) => ({
+      selectedObjectId,
+      isCameraSelected: selectedObjectId ? false : s.isCameraSelected,
+    })),
 
   setLighting: (patch) =>
     set((s) => ({
@@ -317,7 +384,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
 
   pushHistorySnapshot: () => {
     const s = get();
-    const snap = captureSnapshot(s.terrain, s.placedObjects);
+    const snap = captureSnapshot(s.terrain, s.placedObjects, s.camera);
     const nextUndo = [...s.undoStack, snap];
     if (nextUndo.length > MAX_HISTORY) {
       nextUndo.shift();
@@ -335,7 +402,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     const s = get();
     if (s.undoStack.length === 0) return;
     const prev = s.undoStack[s.undoStack.length - 1];
-    const currentSnap = captureSnapshot(s.terrain, s.placedObjects);
+    const currentSnap = captureSnapshot(s.terrain, s.placedObjects, s.camera);
     const nextTerrain: TerrainData = {
       heights: new Float32Array(prev.heights),
       paint: new Uint8Array(prev.paint),
@@ -344,6 +411,9 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     set({
       terrain: nextTerrain,
       placedObjects: prev.placedObjects.map((o) => ({ ...o })),
+      camera: prev.camera ? { ...prev.camera } : null,
+      isCameraSelected: false,
+      isCameraView: false,
       undoStack: s.undoStack.slice(0, -1),
       redoStack: [...s.redoStack, currentSnap].slice(-MAX_HISTORY),
       terrainRevision: s.terrainRevision + 1,
@@ -356,7 +426,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     const s = get();
     if (s.redoStack.length === 0) return;
     const next = s.redoStack[s.redoStack.length - 1];
-    const currentSnap = captureSnapshot(s.terrain, s.placedObjects);
+    const currentSnap = captureSnapshot(s.terrain, s.placedObjects, s.camera);
     const nextTerrain: TerrainData = {
       heights: new Float32Array(next.heights),
       paint: new Uint8Array(next.paint),
@@ -365,6 +435,9 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     set({
       terrain: nextTerrain,
       placedObjects: next.placedObjects.map((o) => ({ ...o })),
+      camera: next.camera ? { ...next.camera } : null,
+      isCameraSelected: false,
+      isCameraView: false,
       redoStack: s.redoStack.slice(0, -1),
       undoStack: [...s.undoStack, currentSnap].slice(-MAX_HISTORY),
       terrainRevision: s.terrainRevision + 1,
@@ -382,6 +455,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     set((s) => ({
       placedObjects: [...s.placedObjects, placed],
       selectedObjectId: placed.id,
+      isCameraSelected: false,
       isDirty: true,
     }));
     return placed;
@@ -429,4 +503,60 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       isDirty: true,
     }));
   },
+  setPlacingCamera: (isPlacingCamera) =>
+    set((s) => ({
+      isPlacingCamera,
+      selectedObjectId: isPlacingCamera ? null : s.selectedObjectId,
+      isCameraSelected: isPlacingCamera ? false : s.isCameraSelected,
+      isToolDrawerOpen: isPlacingCamera ? false : s.isToolDrawerOpen,
+    })),
+
+  placeCamera: (x, z, yaw) => {
+    get().pushHistorySnapshot();
+    set((s) => ({
+      camera: cleanCameraPatch({
+        height: s.camera?.height ?? CAMERA_HEIGHTS.mid,
+        pitch: s.camera?.pitch ?? -0.08,
+        fov: s.camera?.fov ?? CAMERA_DEFAULT_FOV,
+        x,
+        z,
+        yaw,
+      }),
+      isPlacingCamera: false,
+      isCameraSelected: true,
+      selectedObjectId: null,
+      isDirty: true,
+    }));
+  },
+
+  updateCamera: (patch, recordHistory = false) => {
+    const current = get().camera;
+    if (!current) return;
+    if (recordHistory) get().pushHistorySnapshot();
+    set({ camera: cleanCameraPatch({ ...current, ...patch }), isDirty: true });
+  },
+
+  removeCamera: () => {
+    if (!get().camera) return;
+    get().pushHistorySnapshot();
+    set({ camera: null, ...CAMERA_UI_RESET, isDirty: true });
+  },
+
+  setCameraSelected: (isCameraSelected) =>
+    set((s) => ({
+      isCameraSelected: isCameraSelected && s.camera !== null,
+      selectedObjectId: isCameraSelected ? null : s.selectedObjectId,
+    })),
+
+  enterCameraView: () => {
+    if (!get().camera) return;
+    set({
+      isCameraView: true,
+      isPlacingCamera: false,
+      isToolDrawerOpen: false,
+      isUiHidden: false,
+    });
+  },
+
+  exitCameraView: () => set({ isCameraView: false }),
 }));

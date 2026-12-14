@@ -28,6 +28,54 @@ export interface PlacedObject {
   seed: number;
 }
 
+/**
+ * The one placeable "look through me" camera. Stored as an optional field on
+ * saved worlds, so schemaVersion 1 records without it load unchanged.
+ */
+export interface CameraPlacement {
+  x: number;
+  z: number;
+  /** Eye height above the ground (or ice / water surface) in world units */
+  height: number;
+  /** Radians around Y. 0 looks toward -Z. */
+  yaw: number;
+  /** Radians, negative looks down */
+  pitch: number;
+  /** Vertical field of view in degrees */
+  fov: number;
+}
+
+export const CAMERA_HEIGHTS = { low: 0.35, mid: 0.85, high: 1.6 } as const;
+export type CameraHeightLevel = keyof typeof CAMERA_HEIGHTS;
+export const CAMERA_MIN_PITCH = -1.25;
+export const CAMERA_MAX_PITCH = 1.0;
+export const CAMERA_MIN_FOV = 28;
+export const CAMERA_MAX_FOV = 80;
+export const CAMERA_DEFAULT_FOV = 55;
+/** Keeps the camera body inside the board, same margin as placed items */
+export const CAMERA_EDGE_LIMIT = DIORAMA_HALF - 0.35;
+
+function finiteOr(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** Cleans a camera from a saved record; returns null if it is missing or unusable */
+export function sanitizeCamera(raw: unknown): CameraPlacement | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.x !== 'number' || typeof c.z !== 'number') return null;
+  if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) return null;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  return {
+    x: clamp(c.x, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
+    z: clamp(c.z, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
+    height: clamp(finiteOr(c.height, CAMERA_HEIGHTS.mid), 0.15, 3),
+    yaw: finiteOr(c.yaw, 0),
+    pitch: clamp(finiteOr(c.pitch, 0), CAMERA_MIN_PITCH, CAMERA_MAX_PITCH),
+    fov: clamp(finiteOr(c.fov, CAMERA_DEFAULT_FOV), CAMERA_MIN_FOV, CAMERA_MAX_FOV),
+  };
+}
+
 export interface LightingSettings {
   /** 0..24 hours */
   timeOfDay: number;
@@ -57,6 +105,8 @@ export interface SavedDioramaRecord {
   terrain: SerializedTerrainData;
   placedObjects: PlacedObject[];
   lighting: LightingSettings;
+  /** The placed look-through camera. Absent in older saves and worlds without one. */
+  camera?: CameraPlacement | null;
 }
 
 export interface SavedDioramaSummary {
@@ -78,6 +128,7 @@ export interface HistorySnapshot {
   heights: Float32Array;
   paint: Uint8Array;
   placedObjects: PlacedObject[];
+  camera: CameraPlacement | null;
 }
 
 export function cloneTerrainData(t: TerrainData): TerrainData {

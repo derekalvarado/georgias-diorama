@@ -14,6 +14,7 @@ import {
   Sunrise,
   Sunset,
   Undo2,
+  Video,
   X,
 } from 'lucide-react';
 import { useDioramaStore } from '../store/useDioramaStore';
@@ -46,6 +47,10 @@ export function TopBar({ onGoHome, onManualSave, onSnapPhoto, onResetView }: Top
   const setToolMode = useDioramaStore((s) => s.setToolMode);
   const toggleToolDrawer = useDioramaStore((s) => s.toggleToolDrawer);
   const setUiHidden = useDioramaStore((s) => s.setUiHidden);
+  const hasCamera = useDioramaStore((s) => s.camera !== null);
+  const isPlacingCamera = useDioramaStore((s) => s.isPlacingCamera);
+  const setPlacingCamera = useDioramaStore((s) => s.setPlacingCamera);
+  const enterCameraView = useDioramaStore((s) => s.enterCameraView);
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -134,6 +139,31 @@ export function TopBar({ onGoHome, onManualSave, onSnapPhoto, onResetView }: Top
             <Redo2 className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Camera: place it the first time, then look through it */}
+        <button
+          type="button"
+          onClick={() => {
+            setIsMenuOpen(false);
+            setIsEditingName(false);
+            if (hasCamera) {
+              enterCameraView();
+            } else {
+              setPlacingCamera(!isPlacingCamera);
+            }
+          }}
+          aria-label={hasCamera ? 'Look through your camera' : 'Place a camera'}
+          aria-pressed={isPlacingCamera}
+          title={hasCamera ? 'Look through camera' : 'Place camera'}
+          className={`flex h-12 items-center gap-1.5 rounded-2xl px-3 text-sm font-extrabold transition active:translate-y-[1px] ${
+            isPlacingCamera
+              ? 'border-2 border-[#B4503D] bg-[#D9644C] text-[#FFFDF8] shadow-[0_3px_0_#9A4334]'
+              : 'storybook-surface text-[#233832] hover:bg-[#FFFDF7]'
+          }`}
+        >
+          <Video className={`h-5 w-5 ${isPlacingCamera ? 'text-[#FFFDF8]' : 'text-[#D9644C]'}`} />
+          <span className="hidden sm:inline">{hasCamera ? 'Look' : 'Camera'}</span>
+        </button>
 
         <button
           type="button"

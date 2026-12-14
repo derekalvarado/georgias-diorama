@@ -2,12 +2,25 @@ import * as THREE from 'three';
 import { getBiome, getPaintLayer } from '../biomes/biomeRegistry';
 import { getCatalogItem } from '../catalog/catalogRegistry';
 import { useDioramaStore } from '../store/useDioramaStore';
-import { DIORAMA_HALF, type PlacedObject } from '../store/types';
+import {
+  CAMERA_EDGE_LIMIT,
+  CAMERA_MAX_FOV,
+  CAMERA_MIN_FOV,
+  DIORAMA_HALF,
+  type CameraPlacement,
+  type PlacedObject,
+} from '../store/types';
 import { AtmosphereSystem } from './AtmosphereSystem';
+import { CameraRig, applyCameraAim, cameraBaseY, cameraEyePosition } from './CameraRig';
 import { GestureController } from './GestureController';
 import { TerrainSystem } from './TerrainSystem';
 import { WaterSystem } from './WaterSystem';
 import { applyPaintBrush, applySculptBrush, sampleTerrainHeight } from './terrainMath';
+
+/** Stand-in id so the shared drag / rotate code can move the camera too */
+const CAMERA_DRAG_ID = '__camera__';
+/** Seconds the view takes to fly into or out of the placed camera */
+const CAMERA_FLY_SECONDS = 0.6;
 
 interface LiveObjectEntry {
   data: PlacedObject;
@@ -19,7 +32,17 @@ export class DioramaEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
+  /** The orbit camera that GestureController drives */
   private camera: THREE.PerspectiveCamera;
+  /** Looks out from the placed camera */
+  private povCamera: THREE.PerspectiveCamera;
+  /** Blended pose used while flying between the two views */
+  private flyCamera: THREE.PerspectiveCamera;
+  private cameraRig: CameraRig;
+  /** 0 = orbit view, 1 = looking through the placed camera */
+  private viewBlend = 0;
+  private lastCameraRef: CameraPlacement | null = null;
+  private lookRecordedHistory = false;
 
   private terrainSystem: TerrainSystem;
   private waterSystem: WaterSystem;
@@ -89,6 +112,9 @@ export class DioramaEngine {
     this.scene = new THREE.Scene();
     const aspect = (container.clientWidth || 1) / Math.max(1, container.clientHeight || 1);
     this.camera = new THREE.PerspectiveCamera(36, aspect, 0.2, 160);
+    // Tighter near plane so a tree right beside the placed camera doesn't clip strangely
+    this.povCamera = new THREE.PerspectiveCamera(55, aspect, 0.03, 160);
+    this.flyCamera = new THREE.PerspectiveCamera(36, aspect, 0.03, 160);
 
     // 3. Core 3D Systems
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
@@ -100,6 +126,9 @@ export class DioramaEngine {
     this.scene.add(this.terrainSystem.group);
     this.scene.add(this.waterSystem.group);
     this.scene.add(this.objectsGroup);
+
+    this.cameraRig = new CameraRig();
+    this.scene.add(this.cameraRig.group);
 
     // 4. Tactile Brush Ring & Selection Halo + Rotate Handle
     this.brushRing = this.createRingIndicator('#FAF7F0', 1.0);
@@ -123,11 +152,15 @@ export class DioramaEngine {
       canTwoFingerRotateObject: this.canTwoFingerRotateObject,
       onTwoFingerObjectRotateStart: this.handleTwoFingerRotateStart,
       onTwoFingerObjectRotateDelta: this.handleTwoFingerRotateDelta,
+      isLookMode: this.isLookMode,
+      onLook: this.handleLook,
+      onLookZoom: this.handleLookZoom,
     });
 
     // 6. Sync initial diorama state
     this.syncTerrainIfNeeded(true);
     this.syncPlacedObjects(state.placedObjects, false);
+    this.syncCameraRig(false);
     this.updateSelectionRing();
 
     // 7. Subscribe to Zustand store updates
@@ -141,8 +174,11 @@ export class DioramaEngine {
       }
       this.syncTerrainIfNeeded(false);
       this.syncPlacedObjects(next.placedObjects, true);
+      this.syncCameraRig(true);
       this.updateSelectionRing();
       if (
+        next.isCameraView ||
+        next.isPlacingCamera ||
         next.isUiHidden ||
         (next.toolMode !== 'sculpt' && next.toolMode !== 'paint' && next.toolMode !== 'build')
       ) {
@@ -231,26 +267,149 @@ export class DioramaEngine {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     if (w === 0 || h === 0) return;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    for (const cam of [this.camera, this.povCamera, this.flyCamera]) {
+      cam.aspect = w / h;
+      cam.updateProjectionMatrix();
+    }
     this.renderer.setSize(w, h);
   }
 
   public resetCamera(): void {
+    const state = useDioramaStore.getState();
+    if (state.isCameraView) state.exitCameraView();
     this.gestures.resetView();
   }
 
+  /** Places the tripod model where the store says the camera is */
+  private syncCameraRig(animateMoves: boolean): void {
+    const { camera, terrain } = useDioramaStore.getState();
+    const prev = this.lastCameraRef;
+    this.lastCameraRef = camera;
+    if (!camera) {
+      this.cameraRig.group.visible = false;
+      return;
+    }
+    this.cameraRig.group.visible = true;
+    this.cameraRig.sync(camera, cameraBaseY(terrain.heights, terrain.waterLevel, camera.x, camera.z));
+    // Pop when it is freshly dropped (not while dragging or aiming)
+    if (animateMoves && prev !== camera && (!prev || Math.hypot(prev.x - camera.x, prev.z - camera.z) > 0.9)) {
+      if (!this.draggingObjectId) this.cameraRig.pop();
+    }
+  }
+
+  /** Where the view should be looking from when fully inside the placed camera */
+  private updatePovCamera(): void {
+    const { camera, terrain } = useDioramaStore.getState();
+    if (!camera) return;
+    cameraEyePosition(camera, terrain.heights, terrain.waterLevel, this.povCamera.position);
+    applyCameraAim(this.povCamera, camera);
+    if (this.povCamera.fov !== camera.fov) {
+      this.povCamera.fov = camera.fov;
+      this.povCamera.updateProjectionMatrix();
+    }
+    this.povCamera.updateMatrixWorld();
+  }
+
+  /** Steps the fly-in / fly-out and returns the camera to draw this frame with */
+  private resolveRenderCamera(dt: number): THREE.PerspectiveCamera {
+    const state = useDioramaStore.getState();
+    const target = state.isCameraView && state.camera ? 1 : 0;
+    if (this.viewBlend !== target) {
+      const step = dt / CAMERA_FLY_SECONDS;
+      this.viewBlend = target > this.viewBlend
+        ? Math.min(1, this.viewBlend + step)
+        : Math.max(0, this.viewBlend - step);
+    }
+    if (state.camera) this.updatePovCamera();
+
+    // The tripod hides once we are mostly "inside" it
+    this.cameraRig.group.visible = Boolean(state.camera) && this.viewBlend < 0.6;
+
+    if (this.viewBlend <= 0 || !state.camera) return this.camera;
+    if (this.viewBlend >= 1) return this.povCamera;
+
+    const t = this.viewBlend * this.viewBlend * (3 - 2 * this.viewBlend);
+    this.camera.updateMatrixWorld();
+    this.flyCamera.position.lerpVectors(this.camera.position, this.povCamera.position, t);
+    this.flyCamera.quaternion.slerpQuaternions(this.camera.quaternion, this.povCamera.quaternion, t);
+    this.flyCamera.fov = THREE.MathUtils.lerp(this.camera.fov, this.povCamera.fov, t);
+    this.flyCamera.near = THREE.MathUtils.lerp(this.camera.near, this.povCamera.near, t);
+    this.flyCamera.updateProjectionMatrix();
+    return this.flyCamera;
+  }
+
+  /** Which way the orbit view faces along the ground, as a placed-camera yaw */
+  private orbitFacingYaw(): number {
+    const fwd = new THREE.Vector3();
+    this.camera.getWorldDirection(fwd);
+    return Math.atan2(-fwd.x, -fwd.z);
+  }
+
+  private raycastCameraRig(clientX: number, clientY: number): number | null {
+    if (!this.cameraRig.group.visible) return null;
+    this.setPointerRay(clientX, clientY);
+    const hits = this.raycaster.intersectObject(this.cameraRig.hitbox, false);
+    return hits.length > 0 ? hits[0].distance : null;
+  }
+
+  private setPointerRay(clientX: number, clientY: number): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+  }
+
+  private isLookMode = (): boolean => {
+    const state = useDioramaStore.getState();
+    return state.isCameraView && state.camera !== null;
+  };
+
+  private handleLook = (dx: number, dy: number): void => {
+    const state = useDioramaStore.getState();
+    const cam = state.camera;
+    if (!cam) return;
+    if (!this.lookRecordedHistory) {
+      state.pushHistorySnapshot();
+      this.lookRecordedHistory = true;
+    }
+    // Drag the world: about one screen of finger travel per field of view
+    const h = Math.max(1, this.renderer.domElement.clientHeight);
+    const radPerPx = THREE.MathUtils.degToRad(cam.fov) / h;
+    state.updateCamera({ yaw: cam.yaw + dx * radPerPx, pitch: cam.pitch + dy * radPerPx }, false);
+  };
+
+  private handleLookZoom = (factor: number): void => {
+    const state = useDioramaStore.getState();
+    const cam = state.camera;
+    if (!cam) return;
+    const fov = Math.max(CAMERA_MIN_FOV, Math.min(CAMERA_MAX_FOV, cam.fov * factor));
+    if (Math.abs(fov - cam.fov) > 0.01) state.updateCamera({ fov }, false);
+  };
+
   /** Captures a clean PNG postcard or compact JPEG thumbnail without tool gizmos */
-  public captureImage(format: 'png' | 'jpeg' = 'png', maxWidth = 1280): string {
+  public captureImage(
+    format: 'png' | 'jpeg' = 'png',
+    maxWidth = 1280,
+    view: 'current' | 'orbit' = 'current'
+  ): string {
     const prevBrush = this.brushRing.visible;
     const prevSel = this.selectionGizmo.visible;
+    const prevRig = this.cameraRig.group.visible;
     this.brushRing.visible = false;
     this.selectionGizmo.visible = false;
 
-    this.renderer.render(this.scene, this.camera);
+    // Gallery thumbnails always use the orbit view; photos use whatever is on screen
+    const useOrbit = view === 'orbit' || this.viewBlend <= 0;
+    if (useOrbit) {
+      this.cameraRig.group.visible = useDioramaStore.getState().camera !== null;
+    }
+    this.renderer.render(this.scene, useOrbit ? this.camera : this.resolveRenderCamera(0));
 
     this.brushRing.visible = prevBrush;
     this.selectionGizmo.visible = prevSel;
+    this.cameraRig.group.visible = prevRig;
 
     const src = this.renderer.domElement;
     if (src.width <= maxWidth && format === 'png') {
@@ -347,12 +506,25 @@ export class DioramaEngine {
       const y = this.computeObjectGroundY(entry.data);
       entry.group.position.set(entry.data.x, y, entry.data.z);
     }
+    this.syncCameraRig(false);
     this.updateSelectionRing();
   }
 
   private updateSelectionRing(): void {
-    const { selectedObjectId, isUiHidden } = useDioramaStore.getState();
-    if (!selectedObjectId || isUiHidden) {
+    const { selectedObjectId, isUiHidden, isCameraView, isCameraSelected, camera } =
+      useDioramaStore.getState();
+    if (isCameraView || isUiHidden) {
+      this.selectionGizmo.visible = false;
+      return;
+    }
+    if (isCameraSelected && camera) {
+      this.selectionGizmo.visible = true;
+      this.selectionGizmo.position.set(camera.x, this.cameraRig.group.position.y + 0.06, camera.z);
+      this.selectionGizmo.rotation.y = camera.yaw;
+      this.selectionGizmo.scale.setScalar(0.7);
+      return;
+    }
+    if (!selectedObjectId) {
       this.selectionGizmo.visible = false;
       return;
     }
@@ -416,6 +588,15 @@ export class DioramaEngine {
         pt.z = Math.max(-DIORAMA_HALF, Math.min(DIORAMA_HALF, pt.z));
         return pt;
       }
+    }
+    return null;
+  }
+
+  private raycastPlacedObjectDistance(clientX: number, clientY: number): number | null {
+    this.setPointerRay(clientX, clientY);
+    const hits = this.raycaster.intersectObjects(this.objectsGroup.children, true);
+    for (const h of hits) {
+      if (h.object.userData.placedId) return h.distance;
     }
     return null;
   }
@@ -520,9 +701,50 @@ export class DioramaEngine {
   private handleSingleDown = (clientX: number, clientY: number): 'orbit' | 'tool' => {
     const state = useDioramaStore.getState();
 
-    // In full-screen view, dragging always orbits the diorama and never activates editing tools
-    if (state.isUiHidden) {
+    // Looking through the camera: drags look around (GestureController routes them)
+    if (state.isCameraView) {
+      this.lookRecordedHistory = false;
       return 'orbit';
+    }
+
+    // In full-screen view, dragging always orbits the diorama and never activates editing tools
+    // While placing the camera, a tap drops it on release and a drag still turns the map
+    if (state.isUiHidden || state.isPlacingCamera) {
+      return 'orbit';
+    }
+
+    // The selected camera: spin it with the knob or drag it somewhere new
+    if (
+      state.isCameraSelected &&
+      state.camera &&
+      (state.toolMode === 'view' || state.toolMode === 'light' || state.toolMode === 'build')
+    ) {
+      const cam = state.camera;
+      if (this.raycastRotateHandle(clientX, clientY)) {
+        const planeY = this.cameraRig.group.position.y;
+        const pt = this.raycastHorizontalPlane(clientX, clientY, planeY);
+        if (pt) {
+          this.dismissToolDrawerIfOpen();
+          this.rotatingObjectId = CAMERA_DRAG_ID;
+          this.rotatePlaneY = planeY;
+          this.rotateStartObjAngle = cam.yaw;
+          this.rotateStartPointerAngle = Math.atan2(pt.x - cam.x, pt.z - cam.z);
+          this.rotateRecordedHistory = false;
+          return 'tool';
+        }
+      }
+      if (this.raycastCameraRig(clientX, clientY) !== null) {
+        const pt = this.raycastTerrain(clientX, clientY);
+        if (pt) {
+          this.dismissToolDrawerIfOpen();
+          this.draggingObjectId = CAMERA_DRAG_ID;
+          this.dragOffset.set(cam.x - pt.x, 0, cam.z - pt.z);
+          this.dragStartClient.set(clientX, clientY);
+          this.dragMovedBeyondThreshold = false;
+          this.dragRecordedHistory = false;
+          return 'tool';
+        }
+      }
     }
 
     // Sculpt / Paint modes
@@ -594,6 +816,19 @@ export class DioramaEngine {
       return;
     }
 
+    if (this.rotatingObjectId === CAMERA_DRAG_ID) {
+      const cam = state.camera;
+      const pt = this.raycastHorizontalPlane(clientX, clientY, this.rotatePlaneY);
+      if (!cam || !pt) return;
+      if (!this.rotateRecordedHistory) {
+        state.pushHistorySnapshot();
+        this.rotateRecordedHistory = true;
+      }
+      const delta = Math.atan2(pt.x - cam.x, pt.z - cam.z) - this.rotateStartPointerAngle;
+      state.updateCamera({ yaw: this.rotateStartObjAngle + delta }, false);
+      return;
+    }
+
     if (this.rotatingObjectId) {
       const existing = state.placedObjects.find((o) => o.id === this.rotatingObjectId);
       const pt = this.raycastHorizontalPlane(clientX, clientY, this.rotatePlaneY);
@@ -625,6 +860,10 @@ export class DioramaEngine {
       }
       const nx = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.x + this.dragOffset.x));
       const nz = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.z + this.dragOffset.z));
+      if (this.draggingObjectId === CAMERA_DRAG_ID) {
+        state.updateCamera({ x: nx, z: nz }, false);
+        return;
+      }
       state.updatePlacedObject(this.draggingObjectId, { x: nx, z: nz }, false);
       return;
     }
@@ -638,9 +877,26 @@ export class DioramaEngine {
   private handleSingleUp = (clientX: number, clientY: number, wasClick: boolean): void => {
     const state = useDioramaStore.getState();
 
+    if (state.isCameraView) {
+      this.lookRecordedHistory = false;
+      return;
+    }
+
     if (state.isUiHidden) {
       if (wasClick) {
         state.setUiHidden(false);
+      }
+      return;
+    }
+
+    if (state.isPlacingCamera) {
+      if (!wasClick) return;
+      const pt = this.raycastTerrain(clientX, clientY);
+      if (pt) {
+        const x = Math.max(-CAMERA_EDGE_LIMIT, Math.min(CAMERA_EDGE_LIMIT, pt.x));
+        const z = Math.max(-CAMERA_EDGE_LIMIT, Math.min(CAMERA_EDGE_LIMIT, pt.z));
+        // Face the same way Georgia was looking, so she sees what she expected
+        state.placeCamera(x, z, this.orbitFacingYaw());
       }
       return;
     }
@@ -661,6 +917,19 @@ export class DioramaEngine {
       this.dragMovedBeyondThreshold = false;
       this.dragRecordedHistory = false;
       return;
+    }
+
+    if (wasClick && state.camera && state.toolMode !== 'sculpt' && state.toolMode !== 'paint') {
+      // Tapping the camera selects it, unless a placed item is clearly in front of it
+      const rigDist = this.raycastCameraRig(clientX, clientY);
+      if (rigDist !== null) {
+        const objDist = this.raycastPlacedObjectDistance(clientX, clientY);
+        if (objDist === null || rigDist <= objDist + 0.2) {
+          this.dismissToolDrawerIfOpen();
+          state.setCameraSelected(true);
+          return;
+        }
+      }
     }
 
     if (wasClick) {
@@ -695,6 +964,7 @@ export class DioramaEngine {
         }
         const hitObj = this.raycastPlacedObject(clientX, clientY);
         state.setSelectedObjectId(hitObj);
+        if (!hitObj) state.setCameraSelected(false);
       }
     }
   };
@@ -718,21 +988,25 @@ export class DioramaEngine {
 
   private canTwoFingerRotateObject = (): boolean => {
     const state = useDioramaStore.getState();
-    if (state.isUiHidden) return false;
+    if (state.isUiHidden || state.isCameraView) return false;
     return Boolean(
-      state.selectedObjectId &&
+      (state.selectedObjectId || (state.isCameraSelected && state.camera)) &&
         (state.toolMode === 'view' || state.toolMode === 'light' || state.toolMode === 'build')
     );
   };
 
   private handleTwoFingerRotateStart = (): void => {
     const state = useDioramaStore.getState();
-    if (!state.selectedObjectId) return;
+    if (!state.selectedObjectId && !state.isCameraSelected) return;
     state.pushHistorySnapshot();
   };
 
   private handleTwoFingerRotateDelta = (deltaRadians: number): void => {
     const state = useDioramaStore.getState();
+    if (state.isCameraSelected && state.camera) {
+      state.updateCamera({ yaw: state.camera.yaw + deltaRadians }, false);
+      return;
+    }
     if (!state.selectedObjectId) return;
     const existing = state.placedObjects.find((o) => o.id === state.selectedObjectId);
     if (!existing) return;
@@ -783,7 +1057,8 @@ export class DioramaEngine {
         this.selectionRing.scale.setScalar(pulse);
       }
 
-      this.renderer.render(this.scene, this.camera);
+      this.cameraRig.update(dt);
+      this.renderer.render(this.scene, this.resolveRenderCamera(dt));
     };
     tick();
   }

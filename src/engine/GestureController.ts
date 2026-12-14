@@ -10,6 +10,10 @@ export interface GestureCallbacks {
   onTwoFingerObjectRotateStart?: () => void;
   onTwoFingerObjectRotateDelta?: (deltaRadians: number) => void;
   onTwoFingerObjectRotateEnd?: () => void;
+  /** While true, drags look around and pinches zoom the placed camera instead of orbiting */
+  isLookMode?: () => boolean;
+  onLook?: (dx: number, dy: number) => void;
+  onLookZoom?: (factor: number) => void;
 }
 
 interface PointerPos {
@@ -178,7 +182,11 @@ export class GestureController {
           if (dist < GestureController.ORBIT_DEADZONE_PX) return;
           this.orbitEngaged = true;
         }
-        this.orbitBy(dx, dy);
+        if (this.callbacks.isLookMode?.()) {
+          this.callbacks.onLook?.(dx, dy);
+        } else {
+          this.orbitBy(dx, dy);
+        }
       } else if (this.singleMode === 'tool') {
         this.callbacks.onSingleMove(e.clientX, e.clientY);
       }
@@ -211,6 +219,10 @@ export class GestureController {
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY > 0 ? 1.07 : 0.935;
+    if (this.callbacks.isLookMode?.()) {
+      this.callbacks.onLookZoom?.(factor);
+      return;
+    }
     this.zoomBy(factor);
   };
 
@@ -275,7 +287,10 @@ export class GestureController {
         this.callbacks.onTwoFingerObjectRotateDelta?.(-dAngle);
       }
 
-      if (this.twoFingerMode === 'camera') {
+      if (this.twoFingerMode === 'camera' && this.callbacks.isLookMode?.()) {
+        // Looking through the placed camera: pinch zooms the lens, nothing else
+        this.callbacks.onLookZoom?.(this.lastTwoDist / dist);
+      } else if (this.twoFingerMode === 'camera') {
         // Vertical 2-finger drag tilts pitch, horizontal pans gently, pinch zooms, twist rotates!
         this.orbitBy(0, dcy * 0.85);
         this.panBy(dcx * 0.7, 0);

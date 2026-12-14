@@ -4,6 +4,8 @@ import {
   createId,
   deserializeTerrain,
   serializeTerrain,
+  sanitizeCamera,
+  type CameraPlacement,
   type LightingSettings,
   type PlacedObject,
   type SavedDioramaRecord,
@@ -50,6 +52,7 @@ export function migrateRecord(raw: SavedDioramaRecord): SavedDioramaRecord {
     schemaVersion: Math.max(1, Math.min(version, CURRENT_SCHEMA_VERSION)),
     biomeId: raw.biomeId || 'woodland',
     placedObjects: Array.isArray(raw.placedObjects) ? raw.placedObjects : [],
+    camera: sanitizeCamera(raw.camera),
   };
 }
 
@@ -71,6 +74,7 @@ export async function saveDioramaRecord(params: {
   terrain: TerrainData;
   placedObjects: PlacedObject[];
   lighting: LightingSettings;
+  camera?: CameraPlacement | null;
 }): Promise<SavedDioramaSummary> {
   const now = Date.now();
   const record: SavedDioramaRecord = {
@@ -85,6 +89,9 @@ export async function saveDioramaRecord(params: {
     placedObjects: params.placedObjects.map((o) => ({ ...o })),
     lighting: { ...params.lighting },
   };
+  if (params.camera) {
+    record.camera = { ...params.camera };
+  }
 
   await set(RECORD_PREFIX + record.id, record);
 
@@ -135,6 +142,7 @@ export async function duplicateSavedDiorama(id: string): Promise<SavedDioramaSum
     terrain,
     placedObjects: rec.placedObjects.map((o) => ({ ...o, id: createId('obj') })),
     lighting: rec.lighting,
+    camera: rec.camera ?? null,
   });
 }
 
