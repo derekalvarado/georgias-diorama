@@ -439,14 +439,6 @@ export class DioramaEngine {
     const def = getCatalogItem(obj.catalogId);
     const groundY = sampleTerrainHeight(terrain.heights, obj.x, obj.z);
 
-    // On a frozen pond everything stands on the ice instead of sinking to the bed
-    if (getBiome(useDioramaStore.getState().biomeId).waterStyle.frozen) {
-      return Math.max(groundY, terrain.waterLevel + 0.01) + obj.yOffset;
-    }
-
-    if (def?.floatsOnWater) {
-      return Math.max(groundY, terrain.waterLevel - 0.015) + obj.yOffset;
-    }
     if (def?.bridgesWater) {
       const bankSpan = 1.25 * obj.scale;
       const cosR = Math.cos(obj.rotation);
@@ -455,6 +447,15 @@ export class DioramaEngine {
       const hB = sampleTerrainHeight(terrain.heights, obj.x + cosR * bankSpan, obj.z - sinR * bankSpan);
       const bankY = Math.max(terrain.waterLevel + 0.14, (hA + hB) * 0.5);
       return bankY + obj.yOffset * 0.35;
+    }
+
+    // On a frozen pond everything stands on the ice instead of sinking to the bed
+    if (getBiome(useDioramaStore.getState().biomeId).waterStyle.frozen) {
+      return Math.max(groundY, terrain.waterLevel + 0.01) + obj.yOffset;
+    }
+
+    if (def?.floatsOnWater) {
+      return Math.max(groundY, terrain.waterLevel - 0.015) + obj.yOffset;
     }
     return groundY + obj.yOffset;
   }

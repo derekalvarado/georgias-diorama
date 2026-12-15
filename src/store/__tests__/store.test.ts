@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+
+vi.mock('../../engine/textures/painterlyTextures', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../engine/textures/painterlyTextures')>();
+  return {
+    ...actual,
+    getPBRTextures: () => ({
+      map: new THREE.Texture(),
+      normalMap: new THREE.Texture(),
+      roughnessMap: new THREE.Texture(),
+    }),
+  };
+});
 import { getBiome, listBiomes, registerBiome } from '../../biomes/biomeRegistry';
 import { WOODLAND_BIOME } from '../../biomes/woodlandBiome';
 import { getCatalogItemsForBiome, registerCatalogPack } from '../../catalog/catalogRegistry';
@@ -96,12 +108,79 @@ describe('winter wonderland', () => {
     const { getCatalogItemsForGroup, getCatalogItem } = await import('../../catalog/catalogRegistry');
     const animals = getCatalogItemsForGroup('winter', 'animals').map((i) => i.id);
     expect(animals).toEqual(
-      expect.arrayContaining(['snow_bunny', 'lemming', 'arctic_fox', 'reindeer', 'snowy_owl', 'cardinals'])
+      expect.arrayContaining([
+        'snow_bunny',
+        'lemming',
+        'arctic_fox',
+        'reindeer',
+        'snowy_owl',
+        'cardinals',
+        'penguins',
+        'seal_pup',
+        'polar_bear',
+        'sled_husky',
+        'snowy_moose',
+        'snow_ermine',
+      ])
     );
-    expect(animals).not.toContain('penguin');
     const trees = getCatalogItemsForGroup('winter', 'trees').map((i) => i.id);
-    expect(trees).toEqual(['snowy_pine', 'bare_oak', 'bare_birch', 'bare_maple']);
+    expect(trees).toEqual(
+      expect.arrayContaining([
+        'snowy_pine',
+        'fairy_lit_pine',
+        'alpine_spire_spruce',
+        'hollow_owl_tree',
+        'bare_oak',
+        'bare_birch',
+        'bare_maple',
+      ])
+    );
+    const bushes = getCatalogItemsForGroup('winter', 'bushes').map((i) => i.id);
+    expect(bushes).toEqual(
+      expect.arrayContaining([
+        'holly_bush',
+        'snowy_shrub',
+        'red_twig_dogwood',
+        'frosted_reeds',
+        'snowdrop_blooms',
+        'frost_caps',
+        'winterberry_hedge',
+      ])
+    );
+    const props = getCatalogItemsForGroup('winter', 'props').map((i) => i.id);
+    expect(props).toEqual(
+      expect.arrayContaining([
+        'snowy_bridge',
+        'cozy_igloo',
+        'snow_fort',
+        'ice_fishing_spot',
+        'snowy_fence',
+        'winter_brazier',
+        'winter_signpost',
+        'birdhouse_post',
+        'ice_archway',
+      ])
+    );
     expect(getCatalogItem('snowy_pine')?.animate).toBeDefined();
+    expect(getCatalogItem('snowy_bridge')?.bridgesWater).toBe(true);
+    expect(getCatalogItem('ice_fishing_spot')?.floatsOnWater).toBe(true);
+    expect(getCatalogItem('penguins')?.floatsOnWater).toBe(true);
+    expect(getCatalogItem('seal_pup')?.floatsOnWater).toBe(true);
+
+    // Every winter item builds and animates cleanly without throwing
+    const allWinter = getCatalogItemsForGroup('winter');
+    const seen = new Set<string>();
+    for (const item of allWinter) {
+      expect(seen.has(item.id), `duplicate catalog id ${item.id}`).toBe(false);
+      seen.add(item.id);
+      const meshGroup = item.build(42);
+      expect(meshGroup).toBeInstanceOf(THREE.Group);
+      expect(meshGroup.children.length, `${item.id} has no geometry`).toBeGreaterThan(0);
+      if (item.animate) {
+        expect(() => item.animate!(meshGroup, 1.5, 42, 0.85, true)).not.toThrow();
+      }
+    }
+
     expect(getCatalogItemsForGroup('forest', 'animals').map((i) => i.id)).toContain('white_bunny');
     expect(getCatalogItem('white_bunny')?.packId).toBe('woodland');
   });

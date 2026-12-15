@@ -16,7 +16,7 @@ import { makeFacetedRockGeometry, placeRocks } from './rockBuilders';
 // ─── Shared materials ────────────────────────────────────────────────────────
 
 let snowMat: THREE.MeshStandardMaterial | null = null;
-function getSnowMat(): THREE.MeshStandardMaterial {
+export function getSnowMat(): THREE.MeshStandardMaterial {
   if (!snowMat) {
     const tex = getPBRTextures('fresh_snow');
     snowMat = new THREE.MeshStandardMaterial({
@@ -43,7 +43,7 @@ function makeBirchBarkMat(): THREE.MeshStandardMaterial {
   });
 }
 
-function stdMat(color: string, roughness = 0.8, extra: THREE.MeshStandardMaterialParameters = {}) {
+export function stdMat(color: string, roughness = 0.8, extra: THREE.MeshStandardMaterialParameters = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, ...extra });
 }
 
@@ -674,7 +674,7 @@ export function buildSnowyBoulderPile(seed: number): THREE.Group {
 }
 
 let iceMat: THREE.MeshStandardMaterial | null = null;
-function getIceMat(): THREE.MeshStandardMaterial {
+export function getIceMat(): THREE.MeshStandardMaterial {
   if (!iceMat) {
     iceMat = new THREE.MeshStandardMaterial({
       color: '#BFE7F7',
