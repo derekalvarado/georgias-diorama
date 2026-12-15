@@ -406,15 +406,16 @@ export function animateTreeSway(
   elapsedTime: number,
   seed: number,
   _nightFactor: number,
-  breeze: boolean
+  breeze: number
 ): void {
   const canopy = group.getObjectByName('sway_canopy');
   if (!canopy) return;
-  if (!breeze) {
+  const amp = Math.max(0, Math.min(1, breeze)) * 2.4;
+  if (amp <= 0) {
     canopy.rotation.z = 0;
     canopy.rotation.x = 0;
     return;
   }
-  canopy.rotation.z = Math.sin(elapsedTime * 1.25 + seed) * 0.032;
-  canopy.rotation.x = Math.cos(elapsedTime * 0.95 + seed * 1.3) * 0.022;
+  canopy.rotation.z = Math.sin(elapsedTime * 1.25 + seed) * 0.032 * amp;
+  canopy.rotation.x = Math.cos(elapsedTime * 0.95 + seed * 1.3) * 0.022 * amp;
 }

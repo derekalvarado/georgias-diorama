@@ -26,7 +26,7 @@ function baseRecord(): SavedDioramaRecord {
     thumbnailDataUrl: null,
     terrain: serializeTerrain(preset.terrain),
     placedObjects: [],
-    lighting: { timeOfDay: 12, sunAzimuth: 40, sparkles: true, breeze: true },
+    lighting: { timeOfDay: 12, sunAzimuth: 40, sparkles: 0.45, breeze: 0.4 },
   };
 }
 

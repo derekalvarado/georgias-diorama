@@ -448,11 +448,12 @@ export function animateSnowFort(
   elapsedTime: number,
   seed: number,
   _nightFactor: number,
-  breeze: boolean
+  breeze: number
 ): void {
   const flag = group.getObjectByName('fort_flag');
   if (flag) {
-    flag.rotation.y = breeze ? Math.sin(elapsedTime * 3.8 + seed) * 0.24 : 0.1;
+    const amp = Math.max(0, Math.min(1, breeze)) * 2.4;
+    flag.rotation.y = amp > 0 ? Math.sin(elapsedTime * 3.8 + seed) * 0.24 * amp : 0.1;
   }
 }
 
@@ -866,11 +867,12 @@ export function animateWinterSignpost(
   elapsedTime: number,
   seed: number,
   _nightFactor: number,
-  breeze: boolean
+  breeze: number
 ): void {
   const bell = group.getObjectByName('signpost_bell');
   if (bell) {
-    bell.rotation.z = breeze ? Math.sin(elapsedTime * 3.4 + seed) * 0.22 : 0;
+    const amp = Math.max(0, Math.min(1, breeze)) * 2.4;
+    bell.rotation.z = Math.sin(elapsedTime * 3.4 + seed) * 0.22 * amp;
   }
 }
 

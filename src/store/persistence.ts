@@ -5,6 +5,7 @@ import {
   deserializeTerrain,
   serializeTerrain,
   sanitizeCamera,
+  sanitizeLighting,
   type CameraPlacement,
   type LightingSettings,
   type PlacedObject,
@@ -52,6 +53,7 @@ export function migrateRecord(raw: SavedDioramaRecord): SavedDioramaRecord {
     schemaVersion: Math.max(1, Math.min(version, CURRENT_SCHEMA_VERSION)),
     biomeId: raw.biomeId || 'woodland',
     placedObjects: Array.isArray(raw.placedObjects) ? raw.placedObjects : [],
+    lighting: sanitizeLighting(raw.lighting),
     camera: sanitizeCamera(raw.camera),
   };
 }

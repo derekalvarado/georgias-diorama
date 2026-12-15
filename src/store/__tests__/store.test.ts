@@ -177,7 +177,7 @@ describe('winter wonderland', () => {
       expect(meshGroup).toBeInstanceOf(THREE.Group);
       expect(meshGroup.children.length, `${item.id} has no geometry`).toBeGreaterThan(0);
       if (item.animate) {
-        expect(() => item.animate!(meshGroup, 1.5, 42, 0.85, true)).not.toThrow();
+        expect(() => item.animate!(meshGroup, 1.5, 42, 0.85, 0.6)).not.toThrow();
       }
     }
 
@@ -226,7 +226,7 @@ describe('winter wonderland', () => {
     expect(loaded.paint[8 + 1]).toBe(old.paint[4 + 1]);
   });
 
-  it('migrates records and keeps schemaVersion 1', async () => {
+  it('migrates records, converts legacy boolean sparkles/breeze, and keeps schemaVersion 1', async () => {
     const { migrateRecord } = await import('../persistence');
     const rec = migrateRecord({
       id: 'x',
@@ -238,9 +238,17 @@ describe('winter wonderland', () => {
       thumbnailDataUrl: null,
       terrain: serializeTerrain(createEnchantedBrookPreset().terrain),
       placedObjects: [],
-      lighting: { timeOfDay: 12, sunAzimuth: 0, sparkles: true, breeze: true },
+      lighting: {
+        timeOfDay: 12,
+        sunAzimuth: 0,
+        sparkles: true as unknown as number,
+        breeze: false as unknown as number,
+      },
     });
     expect(rec.schemaVersion).toBe(1);
     expect(rec.biomeId).toBe('woodland');
+    expect(rec.lighting.sparkles).toBeGreaterThan(0);
+    expect(rec.lighting.sparkles).toBeLessThanOrEqual(1);
+    expect(rec.lighting.breeze).toBe(0);
   });
 });

@@ -597,9 +597,9 @@ export class TerrainSystem {
     return [new THREE.Color(style.primaryHex), new THREE.Color(style.tipHex)];
   }
 
-  public update(elapsedTime: number, breezeEnabled: boolean): void {
+  public update(elapsedTime: number, breeze: number): void {
     this.grassUniforms.uTime.value = elapsedTime;
-    this.grassUniforms.uBreeze.value = breezeEnabled ? 1.0 : 0.0;
+    this.grassUniforms.uBreeze.value = Math.max(0, Math.min(1, breeze)) * 2.4;
   }
 
   public setBiome(biome: BiomeDefinition): void {

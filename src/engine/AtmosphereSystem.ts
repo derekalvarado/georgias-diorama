@@ -13,6 +13,9 @@ export interface AtmosphereState {
  * Manages the storybook sky dome gradient, 24-hour sun/moon directional lighting,
  * warm hemisphere fill light, and floating golden sparkles / night fireflies.
  */
+const MAX_SNOW_FLAKES = 1800;
+const MAX_SPARKLES = 320;
+
 export class AtmosphereSystem {
   public readonly group = new THREE.Group();
   public readonly sunLight: THREE.DirectionalLight;
@@ -30,6 +33,9 @@ export class AtmosphereSystem {
   private curSunDir = new THREE.Vector3(0.5, 0.7, 0.5).normalize();
   private curSunColor = new THREE.Color('#FFD599');
   private curNightFactor = 0;
+  private lastElapsedTime = 0;
+  private snowFallAccum = 0;
+  private windDriftAccum = 0;
 
   constructor(biome: BiomeDefinition) {
     this.biome = biome;
@@ -141,7 +147,7 @@ export class AtmosphereSystem {
   }
 
   private createSnowSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
-    const count = 380;
+    const count = MAX_SNOW_FLAKES;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     const speeds = new Float32Array(count);
@@ -152,8 +158,8 @@ export class AtmosphereSystem {
       positions[i * 3 + 1] = rng() * 6.4;
       positions[i * 3 + 2] = (rng() - 0.5) * 11.6;
       phases[i] = rng() * Math.PI * 2;
-      speeds[i] = 0.32 + rng() * 0.36;
-      sizes[i] = 4 + rng() * 5;
+      speeds[i] = 0.32 + rng() * 0.42;
+      sizes[i] = 3.6 + rng() * 5.2;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -166,7 +172,9 @@ export class AtmosphereSystem {
       depthWrite: false,
       uniforms: {
         uTime: { value: 0 },
-        uBreeze: { value: 1 },
+        uFallTime: { value: 0 },
+        uWindOffset: { value: 0 },
+        uBreeze: { value: 0.4 },
         uNightFactor: { value: 0 },
       },
       vertexShader: /* glsl */ `
@@ -174,17 +182,20 @@ export class AtmosphereSystem {
         attribute float aSpeed;
         attribute float aSize;
         uniform float uTime;
+        uniform float uFallTime;
+        uniform float uWindOffset;
         uniform float uBreeze;
         varying float vAlpha;
 
         void main() {
           vec3 pos = position;
-          float fall = uTime * aSpeed;
+          float fall = uFallTime * aSpeed;
           pos.y = mod(pos.y - fall, 6.4) - 0.1;
-          // Lazy flutter, plus a soft sideways drift when the breeze is on
-          pos.x += sin(uTime * 0.8 + aPhase) * 0.18 + uBreeze * sin(uTime * 0.21 + aPhase * 0.3) * 0.35;
-          pos.z += cos(uTime * 0.65 + aPhase * 1.3) * 0.18;
+          // Lazy flutter plus smooth sideways wind drift that scales with Breeze slider
+          pos.x += sin(uTime * 0.8 + aPhase) * (0.14 + uBreeze * 0.28) + uWindOffset * (0.65 + aSpeed * 0.65);
+          pos.z += cos(uTime * 0.65 + aPhase * 1.3) * (0.14 + uBreeze * 0.16) + uWindOffset * 0.22;
           pos.x = mod(pos.x + 5.8, 11.6) - 5.8;
+          pos.z = mod(pos.z + 5.8, 11.6) - 5.8;
           // Fade in at the top and out near the ground
           vAlpha = smoothstep(-0.1, 0.4, pos.y) * (1.0 - smoothstep(5.6, 6.3, pos.y));
           vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
@@ -211,7 +222,7 @@ export class AtmosphereSystem {
   }
 
   private createSparkleSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
-    const count = 78;
+    const count = MAX_SPARKLES;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     const sizes = new Float32Array(count);
@@ -236,6 +247,8 @@ export class AtmosphereSystem {
       blending: THREE.AdditiveBlending,
       uniforms: {
         uTime: { value: 0 },
+        uWindOffset: { value: 0 },
+        uBreeze: { value: 0.4 },
         uNightFactor: { value: 0 },
         uOpacity: { value: 1 },
       },
@@ -243,14 +256,18 @@ export class AtmosphereSystem {
         attribute float aPhase;
         attribute float aSize;
         uniform float uTime;
+        uniform float uWindOffset;
+        uniform float uBreeze;
         uniform float uNightFactor;
         varying float vGlow;
 
         void main() {
           vec3 pos = position;
-          pos.x += sin(uTime * 0.55 + aPhase) * 0.42;
+          pos.x += sin(uTime * 0.55 + aPhase) * (0.36 + uBreeze * 0.34) + uWindOffset * 0.28;
           pos.y += sin(uTime * 0.9 + aPhase * 1.7) * 0.26;
-          pos.z += cos(uTime * 0.48 + aPhase * 1.3) * 0.42;
+          pos.z += cos(uTime * 0.48 + aPhase * 1.3) * (0.36 + uBreeze * 0.22);
+          pos.x = mod(pos.x + 5.7, 11.4) - 5.7;
+          pos.z = mod(pos.z + 5.7, 11.4) - 5.7;
 
           float pulse = 0.5 + 0.5 * sin(uTime * (1.8 + uNightFactor * 1.8) + aPhase * 3.0);
           vGlow = mix(0.42, 1.0, uNightFactor) * (0.35 + pulse * 0.65);
@@ -365,14 +382,35 @@ export class AtmosphereSystem {
     this.skyMat.uniforms.uNightFactor.value = sample.nightFactor;
     this.skyMat.uniforms.uTime.value = elapsedTime;
 
-    // Update sparkles/fireflies
+    // Update snowfall / fireflies and smooth breeze accumulation
+    const dt = Math.max(0, Math.min(0.1, elapsedTime - this.lastElapsedTime));
+    this.lastElapsedTime = elapsedTime;
+    const particleAmt = Math.max(0, Math.min(1, settings.sparkles));
+    const breezeAmt = Math.max(0, Math.min(1, settings.breeze));
+
+    this.snowFallAccum += dt * (0.75 + particleAmt * 1.15);
+    this.windDriftAccum += dt * breezeAmt * 2.4;
+
     const snowy = this.biome.particleStyle === 'snowflakes';
-    this.sparklePoints.visible = settings.sparkles && !snowy;
-    this.snowPoints.visible = settings.sparkles && snowy;
+    const snowCount =
+      particleAmt <= 0 ? 0 : Math.max(12, Math.round(MAX_SNOW_FLAKES * Math.pow(particleAmt, 1.35)));
+    const sparkleCount =
+      particleAmt <= 0 ? 0 : Math.max(8, Math.round(MAX_SPARKLES * Math.pow(particleAmt, 1.25)));
+
+    this.sparklePoints.geometry.setDrawRange(0, sparkleCount);
+    this.snowPoints.geometry.setDrawRange(0, snowCount);
+    this.sparklePoints.visible = sparkleCount > 0 && !snowy;
+    this.snowPoints.visible = snowCount > 0 && snowy;
+
     this.snowMat.uniforms.uTime.value = elapsedTime;
-    this.snowMat.uniforms.uBreeze.value = settings.breeze ? 1 : 0;
+    this.snowMat.uniforms.uFallTime.value = this.snowFallAccum;
+    this.snowMat.uniforms.uWindOffset.value = this.windDriftAccum;
+    this.snowMat.uniforms.uBreeze.value = breezeAmt;
     this.snowMat.uniforms.uNightFactor.value = sample.nightFactor;
+
     this.sparkleMat.uniforms.uTime.value = elapsedTime;
+    this.sparkleMat.uniforms.uWindOffset.value = this.windDriftAccum;
+    this.sparkleMat.uniforms.uBreeze.value = breezeAmt;
     this.sparkleMat.uniforms.uNightFactor.value = sample.nightFactor;
 
     return {

@@ -541,37 +541,61 @@ export function ToolDock() {
           </label>
         </div>
 
-        {/* Magic Atmosphere Toggles */}
-        <div className="grid grid-cols-2 gap-1.5 border-t-2 border-dashed border-[#DFCCA8] pt-2">
-          <button
-            type="button"
-            onClick={() => setLighting({ sparkles: !lighting.sparkles })}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-extrabold transition active:scale-95 ${
-              lighting.sparkles
-                ? 'bg-[#FFF0C2] text-[#9A630E] shadow-[0_2px_0_rgba(209,154,29,0.3)]'
-                : 'bg-[#F4E8CE]/90 text-[#5B6F66]'
-            }`}
-          >
-            {isSnowy ? (
-              <Snowflake className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            )}
-            <span>{isSnowy ? 'Snowfall' : 'Fireflies'}</span>
-          </button>
+        {/* Magic Atmosphere Sliders */}
+        <div className="flex flex-col gap-2 border-t-2 border-dashed border-[#DFCCA8] pt-2">
+          <label className="flex flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66]">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1">
+                {isSnowy ? (
+                  <Snowflake className="h-3.5 w-3.5 shrink-0 text-[#3F89AB]" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C98614]" />
+                )}
+                <span>{isSnowy ? 'Snowfall' : 'Fireflies'}</span>
+              </span>
+              <span className="text-[#233832]">
+                {lighting.sparkles <= 0 ? 'Off' : `${Math.round(lighting.sparkles * 100)}%`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={lighting.sparkles}
+              onChange={(e) => setLighting({ sparkles: parseFloat(e.target.value) })}
+              className={`storybook-slider ${isSnowy ? 'teal' : 'amber'} w-full`}
+              style={{
+                background: isSnowy
+                  ? 'linear-gradient(90deg, #E8E1D3 0%, #B4DDF0 55%, #5EAAD0 100%)'
+                  : 'linear-gradient(90deg, #E8E1D3 0%, #F7DA84 55%, #ECA628 100%)',
+              }}
+            />
+          </label>
 
-          <button
-            type="button"
-            onClick={() => setLighting({ breeze: !lighting.breeze })}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-extrabold transition active:scale-95 ${
-              lighting.breeze
-                ? 'bg-[#DFF2F7] text-[#287285] shadow-[0_2px_0_rgba(66,164,186,0.28)]'
-                : 'bg-[#F4E8CE]/90 text-[#5B6F66]'
-            }`}
-          >
-            <Wind className="h-3.5 w-3.5 shrink-0" />
-            <span>Breeze</span>
-          </button>
+          <label className="flex flex-col gap-1 text-[11px] font-extrabold text-[#5B6F66]">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1">
+                <Wind className="h-3.5 w-3.5 shrink-0 text-[#32889B]" />
+                <span>Breeze</span>
+              </span>
+              <span className="text-[#233832]">
+                {lighting.breeze <= 0 ? 'Calm' : `${Math.round(lighting.breeze * 100)}%`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={lighting.breeze}
+              onChange={(e) => setLighting({ breeze: parseFloat(e.target.value) })}
+              className="storybook-slider teal w-full"
+              style={{
+                background: 'linear-gradient(90deg, #E8E1D3 0%, #A9DCE5 55%, #46A4B8 100%)',
+              }}
+            />
+          </label>
         </div>
       </div>
     );

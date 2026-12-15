@@ -20,7 +20,7 @@ export interface CatalogItemDef {
     elapsedTime: number,
     seed: number,
     nightFactor: number,
-    breeze: boolean
+    breeze: number
   ) => void;
 }
 

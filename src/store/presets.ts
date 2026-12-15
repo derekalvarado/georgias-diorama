@@ -99,8 +99,8 @@ export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
     lighting: {
       timeOfDay: isWinter ? 15.6 : 16.4,
       sunAzimuth: 38,
-      sparkles: true,
-      breeze: true,
+      sparkles: 0.45,
+      breeze: 0.4,
     },
   };
 }
@@ -238,8 +238,8 @@ export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBl
     lighting: {
       timeOfDay: 16.4,
       sunAzimuth: 38,
-      sparkles: true,
-      breeze: true,
+      sparkles: 0.45,
+      breeze: 0.4,
     },
   };
 }
@@ -394,8 +394,8 @@ export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
     lighting: {
       timeOfDay: 15.6,
       sunAzimuth: 32,
-      sparkles: true,
-      breeze: true,
+      sparkles: 0.45,
+      breeze: 0.4,
     },
   };
 }

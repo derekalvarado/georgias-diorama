@@ -105,7 +105,7 @@ export function animateFairyLitPine(
   elapsedTime: number,
   seed: number,
   nightFactor: number,
-  breeze: boolean
+  breeze: number
 ): void {
   animateTreeSway(group, elapsedTime, seed, nightFactor, breeze);
 

@@ -76,13 +76,38 @@ export function sanitizeCamera(raw: unknown): CameraPlacement | null {
   };
 }
 
+export const DEFAULT_SPARKLES = 0.45;
+export const DEFAULT_BREEZE = 0.4;
+
 export interface LightingSettings {
   /** 0..24 hours */
   timeOfDay: number;
   /** 0..360 degrees */
   sunAzimuth: number;
-  sparkles: boolean;
-  breeze: boolean;
+  /** 0..1 snowfall (winter) or firefly/sparkle (woodland) intensity */
+  sparkles: number;
+  /** 0..1 wind/breeze strength */
+  breeze: number;
+}
+
+/**
+ * Normalizes lighting settings from saved records, migrating legacy boolean
+ * `sparkles` and `breeze` toggles cleanly into 0..1 intensity values.
+ */
+export function sanitizeLighting(raw: unknown): LightingSettings {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const normalizeIntensity = (val: unknown, fallback: number): number => {
+    if (typeof val === 'boolean') return val ? fallback : 0;
+    if (typeof val === 'number' && Number.isFinite(val)) return clamp(val, 0, 1);
+    return fallback;
+  };
+  return {
+    timeOfDay: clamp(finiteOr(obj.timeOfDay, 16), 0, 24),
+    sunAzimuth: clamp(finiteOr(obj.sunAzimuth, 38), 0, 360),
+    sparkles: normalizeIntensity(obj.sparkles, DEFAULT_SPARKLES),
+    breeze: normalizeIntensity(obj.breeze, DEFAULT_BREEZE),
+  };
 }
 
 export interface SerializedTerrainData {

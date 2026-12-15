@@ -856,9 +856,10 @@ export function buildSnowman(seed: number): THREE.Group {
   return root;
 }
 
-export function animateSnowman(group: THREE.Group, elapsedTime: number, seed: number, _night: number, breeze: boolean): void {
+export function animateSnowman(group: THREE.Group, elapsedTime: number, seed: number, _night: number, breeze: number): void {
   const scarf = group.getObjectByName('snowman_scarf');
-  if (scarf) scarf.rotation.z = 0.2 + (breeze ? Math.sin(elapsedTime * 3.1 + seed) * 0.12 : 0);
+  const amp = Math.max(0, Math.min(1, breeze)) * 2.4;
+  if (scarf) scarf.rotation.z = 0.2 + Math.sin(elapsedTime * 3.1 + seed) * 0.12 * amp;
   const head = group.getObjectByName('snowman_head');
   if (head) head.rotation.y = Math.sin(elapsedTime * 0.4 + seed) * 0.08;
 }
