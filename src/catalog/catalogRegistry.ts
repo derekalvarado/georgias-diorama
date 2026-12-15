@@ -94,7 +94,6 @@ import {
   buildWinterberryHedge,
 } from './builders/winterFloraExtrasBuilders';
 import {
-  animateCozyIgloo,
   animateIceArchway,
   animateIceFishingSpot,
   animateSnowFort,
@@ -437,9 +436,7 @@ export const WINTER_CATALOG_PACK: CatalogPack = {
       category: 'props',
       packId: 'winter',
       defaultScale: 1.0,
-      emitsLightAtNight: true,
       build: buildCozyIgloo,
-      animate: animateCozyIgloo,
     },
     {
       id: 'snowy_bridge',

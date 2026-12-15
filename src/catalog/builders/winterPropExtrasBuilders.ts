@@ -225,7 +225,7 @@ export function buildCozyIgloo(seed: number): THREE.Group {
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2 + ci * 0.4;
       // Leave space for the entrance tunnel on +Z
-      if (ci < 2 && Math.abs(Math.sin(a) - 1) < 0.25) continue;
+      if (ci < 2 && Math.sin(a) > 0.68) continue;
       const blk = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.045), k % 2 === 0 ? blockTintMat : snow);
       blk.position.set(Math.cos(a) * (cr - 0.006), cy - 0.06, Math.sin(a) * (cr - 0.006));
       blk.rotation.y = -a + Math.PI / 2;
@@ -240,41 +240,102 @@ export function buildCozyIgloo(seed: number): THREE.Group {
   ventRim.position.y = R * 0.93;
   root.add(ventRim);
 
-  // Arched entrance tunnel projecting forward (+Z)
-  const tunnelLen = 0.44;
-  const tunnelArch = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.27, tunnelLen, 12, 1, false, 0, Math.PI),
-    snow
-  );
-  tunnelArch.rotation.set(Math.PI / 2, 0, -Math.PI / 2);
-  tunnelArch.position.set(0, 0.01, R * 0.85 + tunnelLen * 0.25);
-  root.add(tunnelArch);
+  // Hollow arched snow entrance tunnel projecting forward (+Z), embedded cleanly into the dome
+  const tunnelStartZ = 0.44;
+  const tunnelDepth = 0.46;
+  const tunnelFrontZ = tunnelStartZ + tunnelDepth; // 0.90
+  const outerR = 0.25;
+  const innerR = 0.155;
+  const archSpringY = 0.14;
 
-  // Entrance arch frame ring in cool ice-blue snow
-  const archRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.245, 0.036, 7, 14, Math.PI),
-    blockTintMat
-  );
-  archRim.position.set(0, 0.01, R * 0.85 + tunnelLen * 0.72);
-  root.add(archRim);
+  const hollowArchShape = new THREE.Shape();
+  hollowArchShape.moveTo(-outerR, 0);
+  hollowArchShape.lineTo(-innerR, 0);
+  hollowArchShape.lineTo(-innerR, archSpringY);
+  hollowArchShape.absarc(0, archSpringY, innerR, Math.PI, 0, true);
+  hollowArchShape.lineTo(innerR, 0);
+  hollowArchShape.lineTo(outerR, 0);
+  hollowArchShape.lineTo(outerR, archSpringY);
+  hollowArchShape.absarc(0, archSpringY, outerR, 0, Math.PI, false);
+  hollowArchShape.closePath();
 
-  // Warm glowing hearth doorway recessed inside the tunnel
-  const glowMat = new THREE.MeshStandardMaterial({
-    color: '#FFE09A',
-    emissive: '#FFA83E',
-    emissiveIntensity: 0.75,
-    roughness: 0.3,
+  const tunnelGeo = new THREE.ExtrudeGeometry(hollowArchShape, {
+    depth: tunnelDepth,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+    curveSegments: 16,
   });
-  const doorGlow = new THREE.Mesh(new THREE.CircleGeometry(0.21, 14, 0, Math.PI), glowMat);
-  doorGlow.name = 'igloo_glow';
-  doorGlow.position.set(0, 0.01, R * 0.85 + tunnelLen * 0.48);
-  root.add(doorGlow);
+  const tunnel = new THREE.Mesh(tunnelGeo, snow);
+  tunnel.position.set(0, 0, tunnelStartZ);
+  root.add(tunnel);
 
-  // Cozy warm PointLight spilling out of the tunnel
-  const light = new THREE.PointLight('#FFB352', 0.3, 4.2, 1.8);
-  light.name = 'igloo_light';
-  light.position.set(0, 0.22, R + tunnelLen * 0.65);
-  root.add(light);
+  // Inner arch profile used for recessed shadow liner + deep interior doorway back wall
+  const innerArchShape = new THREE.Shape();
+  innerArchShape.moveTo(-innerR, 0);
+  innerArchShape.lineTo(innerR, 0);
+  innerArchShape.lineTo(innerR, archSpringY);
+  innerArchShape.absarc(0, archSpringY, innerR, 0, Math.PI, false);
+  innerArchShape.closePath();
+
+  // Deep dark back wall recessed well inside the tunnel (just ahead of dome surface R = 0.64)
+  const backWallZ = R + 0.015; // 0.655 -> 0.245 units of real recessed tunnel depth
+  const deepDarkMat = new THREE.MeshStandardMaterial({
+    color: '#0D1219',
+    roughness: 1.0,
+    metalness: 0,
+  });
+  const backWall = new THREE.Mesh(new THREE.ShapeGeometry(innerArchShape, 16), deepDarkMat);
+  backWall.position.set(0, 0, backWallZ);
+  root.add(backWall);
+
+  // Mid-depth shadowed inner liner sleeve stepping from cool twilight shadow into deep darkness
+  const midShadeMat = new THREE.MeshStandardMaterial({
+    color: '#3A4D61',
+    roughness: 0.96,
+    metalness: 0,
+  });
+  const linerShape = new THREE.Shape();
+  const linerOuter = innerR + 0.004;
+  const linerInner = innerR - 0.01;
+  linerShape.moveTo(-linerOuter, 0);
+  linerShape.lineTo(-linerInner, 0);
+  linerShape.lineTo(-linerInner, archSpringY);
+  linerShape.absarc(0, archSpringY, linerInner, Math.PI, 0, true);
+  linerShape.lineTo(linerInner, 0);
+  linerShape.lineTo(linerOuter, 0);
+  linerShape.lineTo(linerOuter, archSpringY);
+  linerShape.absarc(0, archSpringY, linerOuter, 0, Math.PI, false);
+  linerShape.closePath();
+
+  const innerShadeSleeve = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(linerShape, {
+      depth: 0.13,
+      bevelEnabled: false,
+      curveSegments: 16,
+    }),
+    midShadeMat
+  );
+  innerShadeSleeve.position.set(0, 0, backWallZ);
+  root.add(innerShadeSleeve);
+
+  // Shadowed interior floor strips darkening deeper into the tunnel
+  const deepFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(innerR * 2, 0.13),
+    new THREE.MeshStandardMaterial({ color: '#1F2B38', roughness: 0.98 })
+  );
+  deepFloor.rotation.x = -Math.PI / 2;
+  deepFloor.position.set(0, 0.008, backWallZ + 0.065);
+  root.add(deepFloor);
+
+  const entryFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(innerR * 2, tunnelFrontZ - (backWallZ + 0.13)),
+    new THREE.MeshStandardMaterial({ color: '#8DA4B8', roughness: 0.92 })
+  );
+  entryFloor.rotation.x = -Math.PI / 2;
+  entryFloor.position.set(0, 0.007, (backWallZ + 0.13 + tunnelFrontZ) * 0.5);
+  root.add(entryFloor);
 
   // Soft snowdrifts hugging the igloo base
   for (const [x, z, r] of [
@@ -289,21 +350,7 @@ export function buildCozyIgloo(seed: number): THREE.Group {
   }
 
   enableShadows(root);
-  light.castShadow = false;
   return root;
-}
-
-export function animateCozyIgloo(
-  group: THREE.Group,
-  elapsedTime: number,
-  seed: number,
-  nightFactor: number
-): void {
-  const flicker = 0.93 + Math.sin(elapsedTime * 4.5 + seed) * 0.05 + Math.cos(elapsedTime * 7.8) * 0.02;
-  const light = group.getObjectByName('igloo_light') as THREE.PointLight | undefined;
-  if (light) light.intensity = nightFactor > 0.12 ? (0.35 + nightFactor * 2.1) * flicker : 0.14;
-  const glow = group.getObjectByName('igloo_glow') as THREE.Mesh | undefined;
-  if (glow) (glow.material as THREE.MeshStandardMaterial).emissiveIntensity = (0.55 + nightFactor * 2.2) * flicker;
 }
 
 // ─── Snow Fort & Snowball Stack ──────────────────────────────────────────────
