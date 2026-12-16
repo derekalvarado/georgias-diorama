@@ -7,6 +7,8 @@ import {
   CAMERA_MAX_FOV,
   CAMERA_MIN_FOV,
   DIORAMA_HALF,
+  MAX_OBJECT_SCALE,
+  MIN_OBJECT_SCALE,
   type CameraPlacement,
   type PlacedObject,
 } from '../store/types';
@@ -26,6 +28,7 @@ interface LiveObjectEntry {
   data: PlacedObject;
   group: THREE.Group;
   popProgress: number; // 0..1 squash-and-stretch pop-in animation
+  baseHeight: number; // Unscaled local top Y, used to anchor the pull-up scale handle cleanly
 }
 
 export class DioramaEngine {
@@ -56,6 +59,9 @@ export class DioramaEngine {
   private selectionGizmo: THREE.Group;
   private selectionRing: THREE.Mesh;
   private rotateHandleHitbox: THREE.Mesh;
+  private scaleGizmo: THREE.Group;
+  private scaleHandleVisual: THREE.Group;
+  private scaleHandleHitbox: THREE.Mesh;
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
   private fallbackPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -74,6 +80,10 @@ export class DioramaEngine {
   private rotateStartObjAngle = 0;
   private rotateStartPointerAngle = 0;
   private rotateRecordedHistory = false;
+  private scalingObjectId: string | null = null;
+  private scaleStartClientY = 0;
+  private scaleStartValue = 1;
+  private scaleRecordedHistory = false;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -141,6 +151,13 @@ export class DioramaEngine {
     this.rotateHandleHitbox = gizmo.handleHitbox;
     this.selectionGizmo.visible = false;
     this.scene.add(this.selectionGizmo);
+
+    const scaleGizmo = this.createScaleGizmo();
+    this.scaleGizmo = scaleGizmo.group;
+    this.scaleHandleVisual = scaleGizmo.visual;
+    this.scaleHandleHitbox = scaleGizmo.handleHitbox;
+    this.scaleGizmo.visible = false;
+    this.scene.add(this.scaleGizmo);
 
     // 5. Multi-touch iPad & Desktop Gesture Controller
     this.gestures = new GestureController(this.renderer.domElement, this.camera, {
@@ -261,6 +278,64 @@ export class DioramaEngine {
     group.add(handleHitbox);
 
     return { group, ring, handleHitbox };
+  }
+
+  /** Pull-up vertical scale handle shown above a selected placed object */
+  private createScaleGizmo(): {
+    group: THREE.Group;
+    visual: THREE.Group;
+    handleHitbox: THREE.Mesh;
+  } {
+    const group = new THREE.Group();
+    const visual = new THREE.Group();
+    group.add(visual);
+
+    const accentMat = new THREE.MeshBasicMaterial({
+      color: '#4D8F5B',
+      transparent: true,
+      opacity: 0.94,
+      depthTest: false,
+    });
+    const creamMat = new THREE.MeshBasicMaterial({
+      color: '#FFFDF7',
+      depthTest: false,
+    });
+
+    // Vertical stem rising above the top of the selected object
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 8), accentMat);
+    stem.position.set(0, 0.21, 0);
+    stem.renderOrder = 10;
+    visual.add(stem);
+
+    // Outer sage-green collar + cream tactile grab orb
+    const outerOrb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), accentMat);
+    outerOrb.position.set(0, 0.46, 0);
+    outerOrb.renderOrder = 11;
+    visual.add(outerOrb);
+
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), creamMat);
+    knob.position.set(0, 0.46, 0);
+    knob.renderOrder = 12;
+    visual.add(knob);
+
+    // Crisp upward-pointing arrow cap showing "pull up to grow"
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.17, 10), accentMat);
+    arrow.position.set(0, 0.67, 0);
+    arrow.renderOrder = 12;
+    visual.add(arrow);
+
+    // Generous invisible touch hitbox for effortless iPad grabbing
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const handleHitbox = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), hitMat);
+    handleHitbox.position.set(0, 0.5, 0);
+    group.add(handleHitbox);
+
+    return { group, visual, handleHitbox };
   }
 
   private handleResize(): void {
@@ -396,9 +471,11 @@ export class DioramaEngine {
   ): string {
     const prevBrush = this.brushRing.visible;
     const prevSel = this.selectionGizmo.visible;
+    const prevScale = this.scaleGizmo.visible;
     const prevRig = this.cameraRig.group.visible;
     this.brushRing.visible = false;
     this.selectionGizmo.visible = false;
+    this.scaleGizmo.visible = false;
 
     // Gallery thumbnails always use the orbit view; photos use whatever is on screen
     const useOrbit = view === 'orbit' || this.viewBlend <= 0;
@@ -409,6 +486,7 @@ export class DioramaEngine {
 
     this.brushRing.visible = prevBrush;
     this.selectionGizmo.visible = prevSel;
+    this.scaleGizmo.visible = prevScale;
     this.cameraRig.group.visible = prevRig;
 
     const src = this.renderer.domElement;
@@ -478,6 +556,8 @@ export class DioramaEngine {
         const def = getCatalogItem(obj.catalogId);
         if (!def) continue;
         const group = def.build(obj.seed);
+        const bounds = new THREE.Box3().setFromObject(group);
+        const baseHeight = Number.isFinite(bounds.max.y) ? Math.max(0.25, bounds.max.y) : 1.0;
         group.userData.placedId = obj.id;
         group.traverse((child) => {
           child.userData.placedId = obj.id;
@@ -487,6 +567,7 @@ export class DioramaEngine {
           data: { ...obj },
           group,
           popProgress: animateNew ? 0.01 : 1,
+          baseHeight,
         };
         this.liveObjects.set(obj.id, entry);
       } else {
@@ -516,6 +597,7 @@ export class DioramaEngine {
       useDioramaStore.getState();
     if (isCameraView || isUiHidden) {
       this.selectionGizmo.visible = false;
+      this.scaleGizmo.visible = false;
       return;
     }
     if (isCameraSelected && camera) {
@@ -523,15 +605,18 @@ export class DioramaEngine {
       this.selectionGizmo.position.set(camera.x, this.cameraRig.group.position.y + 0.06, camera.z);
       this.selectionGizmo.rotation.y = camera.yaw;
       this.selectionGizmo.scale.setScalar(0.7);
+      this.scaleGizmo.visible = false;
       return;
     }
     if (!selectedObjectId) {
       this.selectionGizmo.visible = false;
+      this.scaleGizmo.visible = false;
       return;
     }
     const entry = this.liveObjects.get(selectedObjectId);
     if (!entry) {
       this.selectionGizmo.visible = false;
+      this.scaleGizmo.visible = false;
       return;
     }
     this.selectionGizmo.visible = true;
@@ -543,6 +628,11 @@ export class DioramaEngine {
     this.selectionGizmo.rotation.y = entry.data.rotation;
     const s = Math.max(0.65, entry.data.scale * 0.95);
     this.selectionGizmo.scale.setScalar(s);
+
+    // Position the pull-up scale handle cleanly just above the top of the selected object
+    this.scaleGizmo.visible = true;
+    const topY = entry.group.position.y + Math.max(0.35, entry.baseHeight * entry.data.scale) + 0.08;
+    this.scaleGizmo.position.set(entry.group.position.x, topY, entry.group.position.z);
   }
 
   private raycastHorizontalPlane(clientX: number, clientY: number, planeY: number): THREE.Vector3 | null {
@@ -566,6 +656,17 @@ export class DioramaEngine {
     );
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     return this.raycaster.intersectObject(this.rotateHandleHitbox, false).length > 0;
+  }
+
+  private raycastScaleHandle(clientX: number, clientY: number): boolean {
+    if (!this.scaleGizmo.visible) return false;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    return this.raycaster.intersectObject(this.scaleHandleHitbox, false).length > 0;
   }
 
   private raycastTerrain(clientX: number, clientY: number): THREE.Vector3 | null {
@@ -620,6 +721,8 @@ export class DioramaEngine {
   private updateBrushRingAt(pt: THREE.Vector3 | null): void {
     const state = useDioramaStore.getState();
     if (
+      state.isCameraView ||
+      state.isPlacingCamera ||
       state.isUiHidden ||
       !pt ||
       (state.toolMode !== 'sculpt' && state.toolMode !== 'paint' && state.toolMode !== 'build')
@@ -704,6 +807,7 @@ export class DioramaEngine {
 
     // Looking through the camera: drags look around (GestureController routes them)
     if (state.isCameraView) {
+      this.brushRing.visible = false;
       this.lookRecordedHistory = false;
       return 'orbit';
     }
@@ -769,7 +873,17 @@ export class DioramaEngine {
       const existing = state.placedObjects.find((o) => o.id === state.selectedObjectId);
       const entry = this.liveObjects.get(state.selectedObjectId);
 
-      // 1. Check the golden 3D rotate handle knob first for effortless 1-finger turning
+      // 1. Check the green pull-up 3D scale handle first for effortless 1-finger resizing
+      if (existing && entry && this.raycastScaleHandle(clientX, clientY)) {
+        this.dismissToolDrawerIfOpen();
+        this.scalingObjectId = existing.id;
+        this.scaleStartClientY = clientY;
+        this.scaleStartValue = existing.scale;
+        this.scaleRecordedHistory = false;
+        return 'tool';
+      }
+
+      // 2. Check the golden 3D rotate handle knob for effortless 1-finger turning
       if (existing && entry && this.raycastRotateHandle(clientX, clientY)) {
         const planeY = entry.group.position.y;
         const pt = this.raycastHorizontalPlane(clientX, clientY, planeY);
@@ -817,6 +931,22 @@ export class DioramaEngine {
       return;
     }
 
+    if (this.scalingObjectId) {
+      const existing = state.placedObjects.find((o) => o.id === this.scalingObjectId);
+      if (!existing) return;
+      const dy = this.scaleStartClientY - clientY; // Dragging upward increases size
+      if (!this.scaleRecordedHistory && Math.abs(dy) >= 2) {
+        state.pushHistorySnapshot();
+        this.scaleRecordedHistory = true;
+      }
+      const nextScale = Math.max(
+        MIN_OBJECT_SCALE,
+        Math.min(MAX_OBJECT_SCALE, this.scaleStartValue * Math.exp(dy * 0.006))
+      );
+      state.updatePlacedObject(this.scalingObjectId, { scale: nextScale }, false);
+      return;
+    }
+
     if (this.rotatingObjectId === CAMERA_DRAG_ID) {
       const cam = state.camera;
       const pt = this.raycastHorizontalPlane(clientX, clientY, this.rotatePlaneY);
@@ -827,6 +957,12 @@ export class DioramaEngine {
       }
       const delta = Math.atan2(pt.x - cam.x, pt.z - cam.z) - this.rotateStartPointerAngle;
       state.updateCamera({ yaw: this.rotateStartObjAngle + delta }, false);
+      return;
+    }
+
+    if (this.scalingObjectId) {
+      this.scalingObjectId = null;
+      this.scaleRecordedHistory = false;
       return;
     }
 
@@ -907,6 +1043,12 @@ export class DioramaEngine {
       return;
     }
 
+    if (this.scalingObjectId) {
+      this.scalingObjectId = null;
+      this.scaleRecordedHistory = false;
+      return;
+    }
+
     if (this.rotatingObjectId) {
       this.rotatingObjectId = null;
       this.rotateRecordedHistory = false;
@@ -972,6 +1114,10 @@ export class DioramaEngine {
 
   private handleHoverMove = (clientX: number, clientY: number): void => {
     const state = useDioramaStore.getState();
+    if (state.isCameraView || state.isPlacingCamera || state.isUiHidden) {
+      this.brushRing.visible = false;
+      return;
+    }
     if (state.toolMode === 'sculpt' || state.toolMode === 'paint' || state.toolMode === 'build') {
       const pt = this.raycastTerrain(clientX, clientY);
       this.updateBrushRingAt(pt);
@@ -985,6 +1131,8 @@ export class DioramaEngine {
     this.dragRecordedHistory = false;
     this.rotatingObjectId = null;
     this.rotateRecordedHistory = false;
+    this.scalingObjectId = null;
+    this.scaleRecordedHistory = false;
   };
 
   private canTwoFingerRotateObject = (): boolean => {
@@ -1056,6 +1204,11 @@ export class DioramaEngine {
       if (this.selectionGizmo.visible) {
         const pulse = 1 + Math.sin(this.elapsedTime * 4.0) * 0.045;
         this.selectionRing.scale.setScalar(pulse);
+      }
+      if (this.scaleGizmo.visible) {
+        this.scaleHandleVisual.position.y = this.scalingObjectId
+          ? 0
+          : Math.sin(this.elapsedTime * 3.4) * 0.025;
       }
 
       this.cameraRig.update(dt);

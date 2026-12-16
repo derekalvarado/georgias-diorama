@@ -155,14 +155,13 @@ export function TopBar({ onGoHome, onManualSave, onSnapPhoto, onResetView }: Top
           aria-label={hasCamera ? 'Look through your camera' : 'Place a camera'}
           aria-pressed={isPlacingCamera}
           title={hasCamera ? 'Look through camera' : 'Place camera'}
-          className={`flex h-12 items-center gap-1.5 rounded-2xl px-3 text-sm font-extrabold transition active:translate-y-[1px] ${
+          className={`flex h-12 w-12 items-center justify-center rounded-2xl transition active:translate-y-[1px] ${
             isPlacingCamera
               ? 'border-2 border-[#B4503D] bg-[#D9644C] text-[#FFFDF8] shadow-[0_3px_0_#9A4334]'
               : 'storybook-surface text-[#233832] hover:bg-[#FFFDF7]'
           }`}
         >
           <Video className={`h-5 w-5 ${isPlacingCamera ? 'text-[#FFFDF8]' : 'text-[#D9644C]'}`} />
-          <span className="hidden sm:inline">{hasCamera ? 'Look' : 'Camera'}</span>
         </button>
 
         <button

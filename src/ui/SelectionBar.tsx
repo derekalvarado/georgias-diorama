@@ -2,12 +2,17 @@ import { useRef } from 'react';
 import { Check, Copy, Eye, Trash2 } from 'lucide-react';
 import { getCatalogItem } from '../catalog/catalogRegistry';
 import { useDioramaStore } from '../store/useDioramaStore';
-import { CAMERA_HEIGHTS, type CameraHeightLevel } from '../store/types';
+import {
+  CAMERA_HEIGHTS,
+  MAX_OBJECT_SCALE,
+  MIN_OBJECT_SCALE,
+  type CameraHeightLevel,
+} from '../store/types';
 import { useIsSideRailLayout } from './useIsSideRailLayout';
 
 const TWO_PI = Math.PI * 2;
-const MIN_SCALE = 0.55;
-const MAX_SCALE = 2.1;
+const MIN_SCALE = MIN_OBJECT_SCALE;
+const MAX_SCALE = MAX_OBJECT_SCALE;
 
 export function SelectionBar() {
   const isSideRail = useIsSideRailLayout();

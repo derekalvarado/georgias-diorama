@@ -78,6 +78,8 @@ export function sanitizeCamera(raw: unknown): CameraPlacement | null {
 
 export const DEFAULT_SPARKLES = 0.45;
 export const DEFAULT_BREEZE = 0.4;
+export const MIN_OBJECT_SCALE = 0.55;
+export const MAX_OBJECT_SCALE = 2.1;
 
 export interface LightingSettings {
   /** 0..24 hours */
