@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getWorldHalfForTiles, sanitizeTileSize, type WorldTileSize } from '../store/types';
 
 export interface GestureCallbacks {
   onSingleDown: (clientX: number, clientY: number, button: number) => 'orbit' | 'tool';
@@ -31,6 +32,11 @@ export class GestureController {
   private domElement: HTMLElement;
   private camera: THREE.PerspectiveCamera;
   private callbacks: GestureCallbacks;
+  private tileSize: WorldTileSize = 1;
+  private defaultRadius = 18.8;
+  private minRadius = 8.0;
+  private maxRadius = 24.5;
+  private panLimit = 3.5;
 
   // Spherical camera target & damped live state
   private targetTheta = Math.PI * 0.25;
@@ -73,10 +79,26 @@ export class GestureController {
     this.bindEvents();
   }
 
+  public setTileSize(tileSize: WorldTileSize): void {
+    const clean = sanitizeTileSize(tileSize);
+    this.tileSize = clean;
+    this.defaultRadius = clean === 1 ? 18.8 : clean === 2 ? 31.0 : 44.0;
+    this.minRadius = clean === 1 ? 8.0 : 7.5;
+    this.maxRadius = clean === 1 ? 24.5 : clean === 2 ? 46.0 : 68.0;
+    this.panLimit = getWorldHalfForTiles(clean) - 2.5;
+    this.targetRadius = Math.max(this.minRadius, Math.min(this.maxRadius, this.targetRadius));
+    this.targetLook.x = Math.max(-this.panLimit, Math.min(this.panLimit, this.targetLook.x));
+    this.targetLook.z = Math.max(-this.panLimit, Math.min(this.panLimit, this.targetLook.z));
+  }
+
+  public getLookTarget(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.copy(this.curLook);
+  }
+
   public resetView(): void {
     this.targetTheta = Math.PI * 0.25;
-    this.targetPhi = 0.94;
-    this.targetRadius = 18.8;
+    this.targetPhi = this.tileSize === 1 ? 0.94 : 0.98;
+    this.targetRadius = this.defaultRadius;
     this.targetLook.set(0, 0.25, 0);
   }
 
@@ -113,7 +135,7 @@ export class GestureController {
   }
 
   private zoomBy(factor: number): void {
-    this.targetRadius = Math.max(8.0, Math.min(24.5, this.targetRadius * factor));
+    this.targetRadius = Math.max(this.minRadius, Math.min(this.maxRadius, this.targetRadius * factor));
   }
 
   private panBy(dx: number, dy: number): void {
@@ -122,8 +144,8 @@ export class GestureController {
     const forward = new THREE.Vector3(-Math.sin(this.curTheta), 0, -Math.cos(this.curTheta));
     this.targetLook.addScaledVector(right, -dx * scale);
     this.targetLook.addScaledVector(forward, dy * scale);
-    this.targetLook.x = Math.max(-3.5, Math.min(3.5, this.targetLook.x));
-    this.targetLook.z = Math.max(-3.5, Math.min(3.5, this.targetLook.z));
+    this.targetLook.x = Math.max(-this.panLimit, Math.min(this.panLimit, this.targetLook.x));
+    this.targetLook.z = Math.max(-this.panLimit, Math.min(this.panLimit, this.targetLook.z));
   }
 
   private onPointerDown = (e: PointerEvent) => {

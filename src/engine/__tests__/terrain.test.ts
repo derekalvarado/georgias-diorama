@@ -72,4 +72,18 @@ describe('terrainMath', () => {
     expect(samplePaintChannel(preset.terrain.paint, 1.0, -1.0, 7)).toBeGreaterThan(0.5);
     expect(samplePaintChannel(preset.terrain.paint, 1.0, -1.0, 3)).toBe(0);
   });
+
+  it('sculpts and paints outer tiles accurately on 2x2 and 3x3 worlds', () => {
+    const world2 = createBlankPreset('woodland', 2);
+    const before2 = sampleTerrainHeight(world2.terrain.heights, 9.5, -8.5);
+    applySculptBrush(world2.terrain, 9.5, -8.5, 'raise', 1.5, 0.9);
+    expect(sampleTerrainHeight(world2.terrain.heights, 9.5, -8.5)).toBeGreaterThan(before2 + 0.02);
+
+    const world3 = createBlankPreset('winter', 3);
+    for (let i = 0; i < 6; i++) {
+      applyPaintBrush(world3.terrain, -14.0, 13.5, 6, 1.4, 0.9);
+    }
+    expect(samplePaintChannel(world3.terrain.paint, -14.0, 13.5, 6)).toBeGreaterThan(0.6);
+    expect(samplePaintChannel(world3.terrain.paint, 0, 0, 6)).toBe(0);
+  });
 });

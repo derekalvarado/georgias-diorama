@@ -3,7 +3,6 @@ import { DEFAULT_BIOME_ID, getBiome } from '../biomes/biomeRegistry';
 import type { SceneGroupId } from '../biomes/types';
 import {
   CAMERA_DEFAULT_FOV,
-  CAMERA_EDGE_LIMIT,
   CAMERA_HEIGHTS,
   CAMERA_MAX_FOV,
   CAMERA_MAX_PITCH,
@@ -12,6 +11,9 @@ import {
   cloneTerrainData,
   createId,
   deserializeTerrain,
+  getCameraEdgeLimit,
+  getWorldHalfForTiles,
+  sanitizeTileSize,
   type AppScreen,
   type CameraPlacement,
   type CatalogCategory,
@@ -22,6 +24,7 @@ import {
   type SculptBrush,
   type TerrainData,
   type ToolMode,
+  type WorldTileSize,
 } from './types';
 import { createEnchantedBrookPreset, getPresetDef, listPresetsForBiome, type PresetDef } from './presets';
 import {
@@ -84,7 +87,7 @@ export interface DioramaStoreState {
   // Actions
   refreshSavedWorlds: () => Promise<void>;
   /** Starts from a preset id (see PRESET_DEFS); 'enchanted_brook' / 'blank' map onto the biome's own showcase / blank */
-  startNewWorld: (presetId: string, biomeId?: string) => void;
+  startNewWorld: (presetId: string, biomeId?: string, tileSize?: WorldTileSize) => void;
   openSavedWorld: (id: string) => Promise<boolean>;
   saveCurrentWorld: (thumbnailDataUrl?: string | null) => Promise<void>;
   returnToMenu: (thumbnailDataUrl?: string | null) => Promise<void>;
@@ -169,14 +172,19 @@ function captureSnapshot(
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-function cleanCameraPatch(c: CameraPlacement): CameraPlacement {
+function cleanCameraPatch(c: CameraPlacement, tileSize: WorldTileSize = 1): CameraPlacement {
+  const edgeLimit = getCameraEdgeLimit(tileSize);
   return {
     ...c,
-    x: clamp(c.x, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
-    z: clamp(c.z, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
+    x: clamp(c.x, -edgeLimit, edgeLimit),
+    z: clamp(c.z, -edgeLimit, edgeLimit),
     pitch: clamp(c.pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH),
     fov: clamp(c.fov, CAMERA_MIN_FOV, CAMERA_MAX_FOV),
   };
+}
+
+function maxHistoryForTiles(tileSize: WorldTileSize): number {
+  return tileSize === 3 ? 20 : MAX_HISTORY;
 }
 
 /** Camera interaction state cleared whenever a world opens or closes */
@@ -228,9 +236,10 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     set({ savedWorlds: list, worldsLoaded: true });
   },
 
-  startNewWorld: (presetId, biomeId) => {
+  startNewWorld: (presetId, biomeId, tileSize = 1) => {
+    const cleanSize = sanitizeTileSize(tileSize);
     const def = resolvePreset(presetId, biomeId);
-    const preset = def.create();
+    const preset = def.create(cleanSize);
     const count = get().savedWorlds.length + 1;
     const defaultName = def.defaultName(count);
 
@@ -385,8 +394,9 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   pushHistorySnapshot: () => {
     const s = get();
     const snap = captureSnapshot(s.terrain, s.placedObjects, s.camera);
+    const maxHist = maxHistoryForTiles(s.terrain.tileSize);
     const nextUndo = [...s.undoStack, snap];
-    if (nextUndo.length > MAX_HISTORY) {
+    if (nextUndo.length > maxHist) {
       nextUndo.shift();
     }
     set({ undoStack: nextUndo, redoStack: [] });
@@ -403,7 +413,9 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     if (s.undoStack.length === 0) return;
     const prev = s.undoStack[s.undoStack.length - 1];
     const currentSnap = captureSnapshot(s.terrain, s.placedObjects, s.camera);
+    const maxHist = maxHistoryForTiles(s.terrain.tileSize);
     const nextTerrain: TerrainData = {
+      tileSize: s.terrain.tileSize,
       heights: new Float32Array(prev.heights),
       paint: new Uint8Array(prev.paint),
       waterLevel: s.terrain.waterLevel,
@@ -415,7 +427,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       isCameraSelected: false,
       isCameraView: false,
       undoStack: s.undoStack.slice(0, -1),
-      redoStack: [...s.redoStack, currentSnap].slice(-MAX_HISTORY),
+      redoStack: [...s.redoStack, currentSnap].slice(-maxHist),
       terrainRevision: s.terrainRevision + 1,
       selectedObjectId: null,
       isDirty: true,
@@ -427,7 +439,9 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     if (s.redoStack.length === 0) return;
     const next = s.redoStack[s.redoStack.length - 1];
     const currentSnap = captureSnapshot(s.terrain, s.placedObjects, s.camera);
+    const maxHist = maxHistoryForTiles(s.terrain.tileSize);
     const nextTerrain: TerrainData = {
+      tileSize: s.terrain.tileSize,
       heights: new Float32Array(next.heights),
       paint: new Uint8Array(next.paint),
       waterLevel: s.terrain.waterLevel,
@@ -439,7 +453,7 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
       isCameraSelected: false,
       isCameraView: false,
       redoStack: s.redoStack.slice(0, -1),
-      undoStack: [...s.undoStack, currentSnap].slice(-MAX_HISTORY),
+      undoStack: [...s.undoStack, currentSnap].slice(-maxHist),
       terrainRevision: s.terrainRevision + 1,
       selectedObjectId: null,
       isDirty: true,
@@ -478,11 +492,12 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
     if (!orig) return;
     get().pushHistorySnapshot();
     const offset = 0.65;
+    const limit = getWorldHalfForTiles(s.terrain.tileSize) - 0.7;
     const copy: PlacedObject = {
       ...orig,
       id: createId('obj'),
-      x: Math.max(-5.3, Math.min(5.3, orig.x + offset)),
-      z: Math.max(-5.3, Math.min(5.3, orig.z + offset * 0.5)),
+      x: Math.max(-limit, Math.min(limit, orig.x + offset)),
+      z: Math.max(-limit, Math.min(limit, orig.z + offset * 0.5)),
       rotation: orig.rotation + 0.45,
       seed: Math.floor(Math.random() * 10000),
     };
@@ -514,14 +529,17 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   placeCamera: (x, z, yaw) => {
     get().pushHistorySnapshot();
     set((s) => ({
-      camera: cleanCameraPatch({
-        height: s.camera?.height ?? CAMERA_HEIGHTS.mid,
-        pitch: s.camera?.pitch ?? -0.08,
-        fov: s.camera?.fov ?? CAMERA_DEFAULT_FOV,
-        x,
-        z,
-        yaw,
-      }),
+      camera: cleanCameraPatch(
+        {
+          height: s.camera?.height ?? CAMERA_HEIGHTS.mid,
+          pitch: s.camera?.pitch ?? -0.08,
+          fov: s.camera?.fov ?? CAMERA_DEFAULT_FOV,
+          x,
+          z,
+          yaw,
+        },
+        s.terrain.tileSize
+      ),
       isPlacingCamera: false,
       isCameraSelected: true,
       selectedObjectId: null,
@@ -530,10 +548,14 @@ export const useDioramaStore = create<DioramaStoreState>((set, get) => ({
   },
 
   updateCamera: (patch, recordHistory = false) => {
-    const current = get().camera;
+    const s = get();
+    const current = s.camera;
     if (!current) return;
     if (recordHistory) get().pushHistorySnapshot();
-    set({ camera: cleanCameraPatch({ ...current, ...patch }), isDirty: true });
+    set({
+      camera: cleanCameraPatch({ ...current, ...patch }, s.terrain.tileSize),
+      isDirty: true,
+    });
   },
 
   removeCamera: () => {

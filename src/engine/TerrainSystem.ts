@@ -3,15 +3,23 @@ import type { BiomeDefinition } from '../biomes/types';
 import { getBiomeForGroup, listAllPaintLayers } from '../biomes/biomeRegistry';
 import {
   BASE_BOTTOM_Y,
-  DIORAMA_HALF,
-  DIORAMA_SIZE,
-  GRID_SIZE,
+  getGridSizeForTiles,
+  getWorldHalfForTiles,
+  getWorldSizeForTiles,
   PAINT_CHANNELS,
+  sanitizeTileSize,
   type TerrainData,
+  type WorldTileSize,
 } from '../store/types';
 import { getPBRTextures } from './textures/painterlyTextures';
 import { mulberry32 } from './textures/noise';
-import { gridToWorldCoord, samplePaintChannel, sampleTerrainHeight } from './terrainMath';
+import { gridToWorldCoord, samplePaintChannel, sampleTerrainHeight, worldToGridCoord } from './terrainMath';
+
+export interface DirtyBrushRegion {
+  x: number;
+  z: number;
+  radius: number;
+}
 
 interface GrassSeed {
   x: number;
@@ -47,6 +55,8 @@ export class TerrainSystem {
     uUseSet0: { value: number };
     uUseSet1: { value: number };
     uWaterLevel: { value: number };
+    uTileScale: { value: number };
+    uGridSize: { value: number };
     uTex0: { value: THREE.Texture };
     uTex1: { value: THREE.Texture };
     uTex2: { value: THREE.Texture };
@@ -61,15 +71,22 @@ export class TerrainSystem {
   private scatterChannels: boolean[] = [];
 
   private biome: BiomeDefinition;
+  private tileSize: WorldTileSize;
   private maxAnisotropy: number;
+  private readonly grassDummy = new THREE.Object3D();
+  private readonly grassTmpColor = new THREE.Color();
 
-  constructor(biome: BiomeDefinition, maxAnisotropy: number) {
+  constructor(biome: BiomeDefinition, maxAnisotropy: number, tileSize: WorldTileSize = 1) {
     this.biome = biome;
+    this.tileSize = sanitizeTileSize(tileSize);
     this.maxAnisotropy = maxAnisotropy;
 
-    // 1. Two splat DataTextures (65 x 65 RGBA each): forest channels 0..3, winter 4..7
-    this.splatTex = this.createSplatTexture();
-    this.splatTex2 = this.createSplatTexture();
+    const gridSize = getGridSizeForTiles(this.tileSize);
+    const worldSize = getWorldSizeForTiles(this.tileSize);
+
+    // 1. Two splat DataTextures (gridSize x gridSize RGBA each): forest channels 0..3, winter 4..7
+    this.splatTex = this.createSplatTexture(gridSize);
+    this.splatTex2 = this.createSplatTexture(gridSize);
 
     // Every paint layer from every scene group is available in every world
     const layers = listAllPaintLayers();
@@ -84,6 +101,8 @@ export class TerrainSystem {
       uUseSet0: { value: 1 },
       uUseSet1: { value: 0 },
       uWaterLevel: { value: biome.waterLevel },
+      uTileScale: { value: this.tileSize },
+      uGridSize: { value: gridSize },
       uTex0: { value: tex[0].map },
       uTex1: { value: tex[1].map },
       uTex2: { value: tex[2].map },
@@ -96,7 +115,7 @@ export class TerrainSystem {
     };
 
     // 2. Top terrain PlaneGeometry rotated onto XZ
-    this.topGeo = new THREE.PlaneGeometry(DIORAMA_SIZE, DIORAMA_SIZE, GRID_SIZE - 1, GRID_SIZE - 1);
+    this.topGeo = new THREE.PlaneGeometry(worldSize, worldSize, gridSize - 1, gridSize - 1);
     this.topGeo.rotateX(-Math.PI / 2);
 
     const topMat = this.createTerrainMaterial(homeNormal);
@@ -107,7 +126,7 @@ export class TerrainSystem {
     this.group.add(this.topMesh);
 
     // 3. 4-sided dynamic cutaway earth skirt
-    this.skirtGeo = this.createSkirtGeometry();
+    this.skirtGeo = this.createSkirtGeometry(gridSize);
     this.skirtMat = new THREE.MeshStandardMaterial({
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.92,
@@ -121,7 +140,7 @@ export class TerrainSystem {
     this.group.add(this.skirtMesh);
 
     // 4. Solid underside cap so rotating under the island looks finished
-    const capGeo = new THREE.PlaneGeometry(DIORAMA_SIZE, DIORAMA_SIZE);
+    const capGeo = new THREE.PlaneGeometry(worldSize, worldSize);
     capGeo.rotateX(Math.PI / 2);
     const capMat = new THREE.MeshStandardMaterial({
       color: '#5C3A26',
@@ -137,11 +156,11 @@ export class TerrainSystem {
     this.group.add(this.grassMesh);
   }
 
-  private createSplatTexture(): THREE.DataTexture {
+  private createSplatTexture(gridSize: number): THREE.DataTexture {
     const tex = new THREE.DataTexture(
-      new Uint8Array(GRID_SIZE * GRID_SIZE * 4),
-      GRID_SIZE,
-      GRID_SIZE,
+      new Uint8Array(gridSize * gridSize * 4),
+      gridSize,
+      gridSize,
       THREE.RGBAFormat
     );
     tex.magFilter = THREE.LinearFilter;
@@ -199,6 +218,8 @@ export class TerrainSystem {
           uniform float uUseSet0;
           uniform float uUseSet1;
           uniform float uWaterLevel;
+          uniform float uTileScale;
+          uniform float uGridSize;
           uniform sampler2D uTex0;
           uniform sampler2D uTex1;
           uniform sampler2D uTex2;
@@ -215,10 +236,10 @@ export class TerrainSystem {
         .replace(
           '#include <map_fragment>',
           `
-          vec2 tileUv = vDioramaUv * 4.5;
-          // PlaneGeometry rotated -90° around X maps gz=0 (-Z) to uv.y=1 and gz=GRID_SIZE-1 (+Z) to uv.y=0,
-          // while DataTexture (flipY=false) stores row 0 (gz=0) at v=0. Flip V and align to 65x65 texel centers.
-          vec2 splatUv = (vec2(vDioramaUv.x, 1.0 - vDioramaUv.y) * ${GRID_SIZE - 1}.0 + 0.5) / ${GRID_SIZE}.0;
+          vec2 tileUv = vDioramaUv * (4.5 * uTileScale);
+          // PlaneGeometry rotated -90° around X maps gz=0 (-Z) to uv.y=1 and gz=gridSize-1 (+Z) to uv.y=0,
+          // while DataTexture (flipY=false) stores row 0 (gz=0) at v=0. Flip V and align to texel centers.
+          vec2 splatUv = (vec2(vDioramaUv.x, 1.0 - vDioramaUv.y) * (uGridSize - 1.0) + 0.5) / uGridSize;
           vec4 splat = texture2D(uSplatMap, splatUv);
           vec4 splat2 = texture2D(uSplatMap2, splatUv);
           float wSum = max(0.001, dot(splat, vec4(1.0)) + dot(splat2, vec4(1.0)));
@@ -263,9 +284,9 @@ export class TerrainSystem {
     return mat;
   }
 
-  private createSkirtGeometry(): THREE.BufferGeometry {
-    // 4 walls * (GRID_SIZE - 1) quads * 2 triangles * 3 vertices
-    const quadsPerSide = GRID_SIZE - 1;
+  private createSkirtGeometry(gridSize: number): THREE.BufferGeometry {
+    // 4 walls * (gridSize - 1) quads * 2 triangles * 3 vertices
+    const quadsPerSide = gridSize - 1;
     const totalVerts = 4 * quadsPerSide * 6;
     const positions = new Float32Array(totalVerts * 3);
     const normals = new Float32Array(totalVerts * 3);
@@ -279,6 +300,8 @@ export class TerrainSystem {
   }
 
   private updateSkirtGeometry(heights: Float32Array): void {
+    const gridSize = getGridSizeForTiles(this.tileSize);
+    const worldHalf = getWorldHalfForTiles(this.tileSize);
     const pos = this.skirtGeo.getAttribute('position') as THREE.BufferAttribute;
     const norm = this.skirtGeo.getAttribute('normal') as THREE.BufferAttribute;
     const uv = this.skirtGeo.getAttribute('uv') as THREE.BufferAttribute;
@@ -311,11 +334,12 @@ export class TerrainSystem {
       nx: number,
       nz: number
     ) => {
-      for (let i = 0; i < GRID_SIZE - 1; i++) {
+      for (let i = 0; i < gridSize - 1; i++) {
         const p0 = getPoint(i);
         const p1 = getPoint(i + 1);
-        const u0 = i / (GRID_SIZE - 1);
-        const u1 = (i + 1) / (GRID_SIZE - 1);
+        // Scale horizontal UV by tileSize so cutaway strata keep square aspect on 2x2 and 3x3 worlds
+        const u0 = (i / (gridSize - 1)) * this.tileSize;
+        const u1 = ((i + 1) / (gridSize - 1)) * this.tileSize;
         // Slightly tuck top rim so no seam appears with top terrain
         const top0 = p0.h + 0.002;
         const top1 = p1.h + 0.002;
@@ -336,48 +360,48 @@ export class TerrainSystem {
       }
     };
 
-    // Front (+Z): gx 0 -> GRID_SIZE-1
+    // Front (+Z): gx 0 -> gridSize-1
     pushWall(
       (i) => ({
-        x: gridToWorldCoord(i),
-        z: DIORAMA_HALF,
-        h: heights[(GRID_SIZE - 1) * GRID_SIZE + i],
+        x: gridToWorldCoord(i, this.tileSize),
+        z: worldHalf,
+        h: heights[(gridSize - 1) * gridSize + i],
       }),
       0,
       1
     );
-    // Right (+X): gz GRID_SIZE-1 -> 0
+    // Right (+X): gz gridSize-1 -> 0
     pushWall(
       (i) => {
-        const gz = GRID_SIZE - 1 - i;
+        const gz = gridSize - 1 - i;
         return {
-          x: DIORAMA_HALF,
-          z: gridToWorldCoord(gz),
-          h: heights[gz * GRID_SIZE + (GRID_SIZE - 1)],
+          x: worldHalf,
+          z: gridToWorldCoord(gz, this.tileSize),
+          h: heights[gz * gridSize + (gridSize - 1)],
         };
       },
       1,
       0
     );
-    // Back (-Z): gx GRID_SIZE-1 -> 0
+    // Back (-Z): gx gridSize-1 -> 0
     pushWall(
       (i) => {
-        const gx = GRID_SIZE - 1 - i;
+        const gx = gridSize - 1 - i;
         return {
-          x: gridToWorldCoord(gx),
-          z: -DIORAMA_HALF,
+          x: gridToWorldCoord(gx, this.tileSize),
+          z: -worldHalf,
           h: heights[gx],
         };
       },
       0,
       -1
     );
-    // Left (-X): gz 0 -> GRID_SIZE-1
+    // Left (-X): gz 0 -> gridSize-1
     pushWall(
       (i) => ({
-        x: -DIORAMA_HALF,
-        z: gridToWorldCoord(i),
-        h: heights[i * GRID_SIZE],
+        x: -worldHalf,
+        z: gridToWorldCoord(i, this.tileSize),
+        h: heights[i * gridSize],
       }),
       -1,
       0
@@ -461,7 +485,12 @@ export class TerrainSystem {
       );
     };
 
-    const count = biome.scatterStyle.density;
+    const worldSize = getWorldSizeForTiles(this.tileSize);
+    const worldHalf = getWorldHalfForTiles(this.tileSize);
+    // Scale lush tuft density with world area while keeping 3x3 lean on iPad
+    const areaScale = this.tileSize === 1 ? 1 : this.tileSize === 2 ? 3.8 : 7.2;
+    const count = Math.round(biome.scatterStyle.density * areaScale);
+    const rimCount = 190 * this.tileSize;
     const mesh = new THREE.InstancedMesh(tuftGeo, mat, count);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
@@ -471,20 +500,20 @@ export class TerrainSystem {
     this.grassSeeds = [];
     for (let i = 0; i < count; i++) {
       // Slightly higher density near edges for that overhanging storybook rim!
-      const isRim = i < 190;
+      const isRim = i < rimCount;
       let x: number;
       let z: number;
       if (isRim) {
         const edge = i % 4;
-        const pos = (rng() - 0.5) * (DIORAMA_SIZE - 0.25);
-        const inset = DIORAMA_HALF - 0.08 - rng() * 0.3;
+        const pos = (rng() - 0.5) * (worldSize - 0.25);
+        const inset = worldHalf - 0.08 - rng() * 0.3;
         if (edge === 0) { x = pos; z = inset; }
         else if (edge === 1) { x = pos; z = -inset; }
         else if (edge === 2) { x = inset; z = pos; }
         else { x = -inset; z = pos; }
       } else {
-        x = (rng() - 0.5) * (DIORAMA_SIZE - 0.35);
-        z = (rng() - 0.5) * (DIORAMA_SIZE - 0.35);
+        x = (rng() - 0.5) * (worldSize - 0.35);
+        z = (rng() - 0.5) * (worldSize - 0.35);
       }
 
       this.grassSeeds.push({
@@ -512,8 +541,133 @@ export class TerrainSystem {
     return mesh;
   }
 
-  public syncFromTerrainData(terrain: TerrainData): void {
+  public setTileSize(tileSize: WorldTileSize): void {
+    const clean = sanitizeTileSize(tileSize);
+    if (clean === this.tileSize) return;
+    this.tileSize = clean;
+
+    const gridSize = getGridSizeForTiles(clean);
+    const worldSize = getWorldSizeForTiles(clean);
+
+    // Rebuild splat textures
+    this.splatTex.dispose();
+    this.splatTex2.dispose();
+    this.splatTex = this.createSplatTexture(gridSize);
+    this.splatTex2 = this.createSplatTexture(gridSize);
+    this.terrainUniforms.uSplatMap.value = this.splatTex;
+    this.terrainUniforms.uSplatMap2.value = this.splatTex2;
+    this.terrainUniforms.uTileScale.value = clean;
+    this.terrainUniforms.uGridSize.value = gridSize;
+
+    // Rebuild top terrain geometry
+    this.topGeo.dispose();
+    this.topGeo = new THREE.PlaneGeometry(worldSize, worldSize, gridSize - 1, gridSize - 1);
+    this.topGeo.rotateX(-Math.PI / 2);
+    this.topMesh.geometry = this.topGeo;
+
+    // Rebuild cutaway skirt geometry
+    this.skirtGeo.dispose();
+    this.skirtGeo = this.createSkirtGeometry(gridSize);
+    this.skirtMesh.geometry = this.skirtGeo;
+
+    // Rebuild underside cap
+    this.bottomCap.geometry.dispose();
+    const capGeo = new THREE.PlaneGeometry(worldSize, worldSize);
+    capGeo.rotateX(Math.PI / 2);
+    this.bottomCap.geometry = capGeo;
+
+    // Rebuild instanced grass across new board bounds
+    this.group.remove(this.grassMesh);
+    this.grassMesh.geometry.dispose();
+    (this.grassMesh.material as THREE.Material).dispose();
+    this.grassMesh = this.createGrassInstances(this.biome);
+    this.group.add(this.grassMesh);
+  }
+
+  public syncFromTerrainData(terrain: TerrainData, dirtyRegion?: DirtyBrushRegion): void {
+    const terrainTiles = sanitizeTileSize(terrain.tileSize);
+    if (terrainTiles !== this.tileSize) {
+      this.setTileSize(terrainTiles);
+      dirtyRegion = undefined;
+    }
+
+    const gridSize = getGridSizeForTiles(this.tileSize);
+    const worldSize = getWorldSizeForTiles(this.tileSize);
+    const step = worldSize / (gridSize - 1);
     const pos = this.topGeo.getAttribute('position') as THREE.BufferAttribute;
+    const norm = this.topGeo.getAttribute('normal') as THREE.BufferAttribute;
+    const splatA = this.splatTex.image.data as Uint8Array;
+    const splatB = this.splatTex2.image.data as Uint8Array;
+
+    if (dirtyRegion) {
+      const cellPad = Math.ceil(dirtyRegion.radius / step) + 2;
+      const cx = Math.round(worldToGridCoord(dirtyRegion.x, this.tileSize));
+      const cz = Math.round(worldToGridCoord(dirtyRegion.z, this.tileSize));
+      const minGx = Math.max(0, cx - cellPad);
+      const maxGx = Math.min(gridSize - 1, cx + cellPad);
+      const minGz = Math.max(0, cz - cellPad);
+      const maxGz = Math.min(gridSize - 1, cz + cellPad);
+
+      let anyA = this.terrainUniforms.uUseSet0.value > 0.5 ? 1 : 0;
+      let anyB = this.terrainUniforms.uUseSet1.value > 0.5 ? 1 : 0;
+
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const v = gz * gridSize + gx;
+          pos.setY(v, terrain.heights[v]);
+          const src = v * PAINT_CHANNELS;
+          const dst = v * 4;
+          for (let c = 0; c < 4; c++) {
+            const a = terrain.paint[src + c];
+            const b = terrain.paint[src + 4 + c];
+            splatA[dst + c] = a;
+            splatB[dst + c] = b;
+            anyA |= a;
+            anyB |= b;
+          }
+        }
+      }
+
+      // Fast local finite-difference normals for only the affected vertices
+      const nMinGx = Math.max(0, minGx - 1);
+      const nMaxGx = Math.min(gridSize - 1, maxGx + 1);
+      const nMinGz = Math.max(0, minGz - 1);
+      const nMaxGz = Math.min(gridSize - 1, maxGz + 1);
+      for (let gz = nMinGz; gz <= nMaxGz; gz++) {
+        const gzU = Math.max(0, gz - 1);
+        const gzD = Math.min(gridSize - 1, gz + 1);
+        const dz = (gzD - gzU) * step;
+        for (let gx = nMinGx; gx <= nMaxGx; gx++) {
+          const gxL = Math.max(0, gx - 1);
+          const gxR = Math.min(gridSize - 1, gx + 1);
+          const dx = (gxR - gxL) * step;
+          const dhX = (terrain.heights[gz * gridSize + gxR] - terrain.heights[gz * gridSize + gxL]) / dx;
+          const dhZ = (terrain.heights[gzD * gridSize + gx] - terrain.heights[gzU * gridSize + gx]) / dz;
+          const nx = -dhX;
+          const ny = 1;
+          const nz = -dhZ;
+          const invLen = 1 / Math.hypot(nx, ny, nz);
+          norm.setXYZ(gz * gridSize + gx, nx * invLen, ny * invLen, nz * invLen);
+        }
+      }
+
+      pos.needsUpdate = true;
+      norm.needsUpdate = true;
+      this.splatTex.needsUpdate = true;
+      this.splatTex2.needsUpdate = true;
+      this.terrainUniforms.uUseSet0.value = anyA > 0 || anyB === 0 ? 1 : 0;
+      this.terrainUniforms.uUseSet1.value = anyB > 0 ? 1 : 0;
+      this.terrainUniforms.uWaterLevel.value = terrain.waterLevel;
+
+      // Only rebuild outer cutaway skirt if the brush touched a board edge
+      if (minGx === 0 || maxGx === gridSize - 1 || minGz === 0 || maxGz === gridSize - 1) {
+        this.updateSkirtGeometry(terrain.heights);
+      }
+
+      this.updateGrassPlacement(terrain, dirtyRegion);
+      return;
+    }
+
     for (let i = 0; i < terrain.heights.length; i++) {
       pos.setY(i, terrain.heights[i]);
     }
@@ -522,11 +676,9 @@ export class TerrainSystem {
     this.topGeo.computeBoundingSphere();
 
     // Update both splat DataTextures (8 paint channels -> 2 x RGBA)
-    const splatA = this.splatTex.image.data as Uint8Array;
-    const splatB = this.splatTex2.image.data as Uint8Array;
     let anyA = 0;
     let anyB = 0;
-    const vertexCount = GRID_SIZE * GRID_SIZE;
+    const vertexCount = gridSize * gridSize;
     for (let v = 0; v < vertexCount; v++) {
       const src = v * PAINT_CHANNELS;
       const dst = v * 4;
@@ -552,20 +704,27 @@ export class TerrainSystem {
     this.updateGrassPlacement(terrain);
   }
 
-  private updateGrassPlacement(terrain: TerrainData): void {
-    const dummy = new THREE.Object3D();
+  private updateGrassPlacement(terrain: TerrainData, dirtyRegion?: DirtyBrushRegion): void {
+    const dummy = this.grassDummy;
     const forestColors = this.grassPalette('forest');
     const winterColors = this.grassPalette('winter');
-    const tmpCol = new THREE.Color();
+    const tmpCol = this.grassTmpColor;
+    const dirtyR = dirtyRegion ? dirtyRegion.radius + 0.45 : 0;
+    const dirtyRSq = dirtyR * dirtyR;
 
     for (let i = 0; i < this.grassSeeds.length; i++) {
       const s = this.grassSeeds[i];
-      const h = sampleTerrainHeight(terrain.heights, s.x, s.z);
+      if (dirtyRegion) {
+        const dx = s.x - dirtyRegion.x;
+        const dz = s.z - dirtyRegion.z;
+        if (dx * dx + dz * dz > dirtyRSq) continue;
+      }
+      const h = sampleTerrainHeight(terrain.heights, s.x, s.z, this.tileSize);
       let forestSupport = 0;
       let winterSupport = 0;
       for (let c = 0; c < PAINT_CHANNELS; c++) {
         if (!this.scatterChannels[c]) continue;
-        const w = samplePaintChannel(terrain.paint, s.x, s.z, c);
+        const w = samplePaintChannel(terrain.paint, s.x, s.z, c, this.tileSize);
         if (c < 4) forestSupport += w;
         else winterSupport += w;
       }

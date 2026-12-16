@@ -3,19 +3,21 @@ import { getBiome, getPaintLayer } from '../biomes/biomeRegistry';
 import { getCatalogItem } from '../catalog/catalogRegistry';
 import { useDioramaStore } from '../store/useDioramaStore';
 import {
-  CAMERA_EDGE_LIMIT,
   CAMERA_MAX_FOV,
   CAMERA_MIN_FOV,
-  DIORAMA_HALF,
+  getCameraEdgeLimit,
+  getWorldHalfForTiles,
   MAX_OBJECT_SCALE,
   MIN_OBJECT_SCALE,
+  sanitizeTileSize,
   type CameraPlacement,
   type PlacedObject,
+  type WorldTileSize,
 } from '../store/types';
 import { AtmosphereSystem } from './AtmosphereSystem';
 import { CameraRig, applyCameraAim, cameraBaseY, cameraEyePosition } from './CameraRig';
 import { GestureController } from './GestureController';
-import { TerrainSystem } from './TerrainSystem';
+import { TerrainSystem, type DirtyBrushRegion } from './TerrainSystem';
 import { WaterSystem } from './WaterSystem';
 import { applyPaintBrush, applySculptBrush, sampleTerrainHeight } from './terrainMath';
 
@@ -90,6 +92,8 @@ export class DioramaEngine {
   private elapsedTime = 0;
   private lastTerrainRevision = -1;
   private currentBiomeId: string;
+  private currentTileSize: WorldTileSize;
+  private shadowFocus = new THREE.Vector3();
   private unsubscribeStore: () => void;
   private resizeObserver: ResizeObserver;
 
@@ -97,6 +101,7 @@ export class DioramaEngine {
     this.container = container;
     const state = useDioramaStore.getState();
     this.currentBiomeId = state.biomeId;
+    this.currentTileSize = sanitizeTileSize(state.terrain.tileSize);
     const biome = getBiome(this.currentBiomeId);
 
     // 1. Renderer tuned for crisp iPad Retina + soft painterly shadows
@@ -121,16 +126,16 @@ export class DioramaEngine {
     // 2. Scene & Camera
     this.scene = new THREE.Scene();
     const aspect = (container.clientWidth || 1) / Math.max(1, container.clientHeight || 1);
-    this.camera = new THREE.PerspectiveCamera(36, aspect, 0.2, 160);
+    this.camera = new THREE.PerspectiveCamera(36, aspect, 0.2, 320);
     // Tighter near plane so a tree right beside the placed camera doesn't clip strangely
-    this.povCamera = new THREE.PerspectiveCamera(55, aspect, 0.03, 160);
-    this.flyCamera = new THREE.PerspectiveCamera(36, aspect, 0.03, 160);
+    this.povCamera = new THREE.PerspectiveCamera(55, aspect, 0.03, 280);
+    this.flyCamera = new THREE.PerspectiveCamera(36, aspect, 0.03, 280);
 
     // 3. Core 3D Systems
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    this.terrainSystem = new TerrainSystem(biome, maxAniso);
-    this.waterSystem = new WaterSystem(biome);
-    this.atmosphereSystem = new AtmosphereSystem(biome);
+    this.terrainSystem = new TerrainSystem(biome, maxAniso, this.currentTileSize);
+    this.waterSystem = new WaterSystem(biome, this.currentTileSize);
+    this.atmosphereSystem = new AtmosphereSystem(biome, this.currentTileSize);
 
     this.scene.add(this.atmosphereSystem.group);
     this.scene.add(this.terrainSystem.group);
@@ -175,6 +180,8 @@ export class DioramaEngine {
     });
 
     // 6. Sync initial diorama state
+    this.gestures.setTileSize(this.currentTileSize);
+    this.gestures.snapToShowcaseAngle();
     this.syncTerrainIfNeeded(true);
     this.syncPlacedObjects(state.placedObjects, false);
     this.syncCameraRig(false);
@@ -182,6 +189,15 @@ export class DioramaEngine {
 
     // 7. Subscribe to Zustand store updates
     this.unsubscribeStore = useDioramaStore.subscribe((next) => {
+      const nextTileSize = sanitizeTileSize(next.terrain.tileSize);
+      if (nextTileSize !== this.currentTileSize) {
+        this.currentTileSize = nextTileSize;
+        this.terrainSystem.setTileSize(nextTileSize);
+        this.waterSystem.setTileSize(nextTileSize);
+        this.atmosphereSystem.setTileSize(nextTileSize);
+        this.gestures.setTileSize(nextTileSize);
+        this.gestures.snapToShowcaseAngle();
+      }
       if (next.biomeId !== this.currentBiomeId) {
         this.currentBiomeId = next.biomeId;
         const nextBiome = getBiome(next.biomeId);
@@ -583,8 +599,15 @@ export class DioramaEngine {
     }
   }
 
-  private realignAllPlacedObjects(): void {
+  private realignAllPlacedObjects(dirtyRegion?: DirtyBrushRegion): void {
+    const dirtyR = dirtyRegion ? dirtyRegion.radius + 1.8 : 0;
+    const dirtyRSq = dirtyR * dirtyR;
     for (const entry of this.liveObjects.values()) {
+      if (dirtyRegion) {
+        const dx = entry.data.x - dirtyRegion.x;
+        const dz = entry.data.z - dirtyRegion.z;
+        if (dx * dx + dz * dz > dirtyRSq) continue;
+      }
       const y = this.computeObjectGroundY(entry.data);
       entry.group.position.set(entry.data.x, y, entry.data.z);
     }
@@ -683,11 +706,12 @@ export class DioramaEngine {
     }
 
     // Fallback onto horizontal plane clamped within diorama square for smooth edge sculpting
+    const worldHalf = getWorldHalfForTiles(this.currentTileSize);
     const pt = new THREE.Vector3();
     if (this.raycaster.ray.intersectPlane(this.fallbackPlane, pt)) {
-      if (Math.abs(pt.x) <= DIORAMA_HALF + 0.5 && Math.abs(pt.z) <= DIORAMA_HALF + 0.5) {
-        pt.x = Math.max(-DIORAMA_HALF, Math.min(DIORAMA_HALF, pt.x));
-        pt.z = Math.max(-DIORAMA_HALF, Math.min(DIORAMA_HALF, pt.z));
+      if (Math.abs(pt.x) <= worldHalf + 0.5 && Math.abs(pt.z) <= worldHalf + 0.5) {
+        pt.x = Math.max(-worldHalf, Math.min(worldHalf, pt.x));
+        pt.z = Math.max(-worldHalf, Math.min(worldHalf, pt.z));
         return pt;
       }
     }
@@ -787,9 +811,10 @@ export class DioramaEngine {
       );
     }
     if (changed) {
-      this.terrainSystem.syncFromTerrainData(state.terrain);
-      this.waterSystem.syncFromTerrainData(state.terrain);
-      this.realignAllPlacedObjects();
+      const dirty: DirtyBrushRegion = { x: pt.x, z: pt.z, radius: state.brushSize };
+      this.terrainSystem.syncFromTerrainData(state.terrain, dirty);
+      this.waterSystem.syncFromTerrainData(state.terrain, dirty);
+      this.realignAllPlacedObjects(dirty);
       state.markTerrainChanged();
       this.lastTerrainRevision = useDioramaStore.getState().terrainRevision;
     }
@@ -995,8 +1020,9 @@ export class DioramaEngine {
         state.pushHistorySnapshot();
         this.dragRecordedHistory = true;
       }
-      const nx = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.x + this.dragOffset.x));
-      const nz = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.z + this.dragOffset.z));
+      const edge = getWorldHalfForTiles(state.terrain.tileSize) - 0.35;
+      const nx = Math.max(-edge, Math.min(edge, pt.x + this.dragOffset.x));
+      const nz = Math.max(-edge, Math.min(edge, pt.z + this.dragOffset.z));
       if (this.draggingObjectId === CAMERA_DRAG_ID) {
         state.updateCamera({ x: nx, z: nz }, false);
         return;
@@ -1030,8 +1056,9 @@ export class DioramaEngine {
       if (!wasClick) return;
       const pt = this.raycastTerrain(clientX, clientY);
       if (pt) {
-        const x = Math.max(-CAMERA_EDGE_LIMIT, Math.min(CAMERA_EDGE_LIMIT, pt.x));
-        const z = Math.max(-CAMERA_EDGE_LIMIT, Math.min(CAMERA_EDGE_LIMIT, pt.z));
+        const edgeLimit = getCameraEdgeLimit(state.terrain.tileSize);
+        const x = Math.max(-edgeLimit, Math.min(edgeLimit, pt.x));
+        const z = Math.max(-edgeLimit, Math.min(edgeLimit, pt.z));
         // Face the same way Georgia was looking, so she sees what she expected
         state.placeCamera(x, z, this.orbitFacingYaw());
       }
@@ -1088,8 +1115,9 @@ export class DioramaEngine {
           const def = getCatalogItem(state.activeCatalogId);
           if (def) {
             this.dismissToolDrawerIfOpen();
-            const clampedX = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.x));
-            const clampedZ = Math.max(-DIORAMA_HALF + 0.35, Math.min(DIORAMA_HALF - 0.35, pt.z));
+            const edge = getWorldHalfForTiles(state.terrain.tileSize) - 0.35;
+            const clampedX = Math.max(-edge, Math.min(edge, pt.x));
+            const clampedZ = Math.max(-edge, Math.min(edge, pt.z));
             state.addPlacedObject({
               catalogId: def.id,
               x: clampedX,
@@ -1175,7 +1203,11 @@ export class DioramaEngine {
       const state = useDioramaStore.getState();
       this.gestures.update(dt);
 
-      const atmos = this.atmosphereSystem.applyLighting(state.lighting, this.elapsedTime);
+      const focusCenter =
+        state.isCameraView && state.camera
+          ? { x: state.camera.x, z: state.camera.z }
+          : this.gestures.getLookTarget(this.shadowFocus);
+      const atmos = this.atmosphereSystem.applyLighting(state.lighting, this.elapsedTime, focusCenter);
       this.terrainSystem.update(this.elapsedTime, state.lighting.breeze);
       this.waterSystem.update(this.elapsedTime, atmos.sunDirection, atmos.sunColor, atmos.nightFactor);
 

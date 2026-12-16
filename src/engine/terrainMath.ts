@@ -1,39 +1,54 @@
 import {
-  DIORAMA_HALF,
-  DIORAMA_SIZE,
-  GRID_SIZE,
+  getGridSizeForTiles,
+  getWorldHalfForTiles,
+  getWorldSizeForTiles,
+  inferTileSizeFromVertexCount,
   PAINT_CHANNELS,
   type SculptBrush,
   type TerrainData,
+  type WorldTileSize,
 } from '../store/types';
 
 export const MIN_TERRAIN_HEIGHT = -1.42;
 export const MAX_TERRAIN_HEIGHT = 3.1;
 
-export function worldToGridCoord(worldCoord: number): number {
-  const t = (worldCoord + DIORAMA_HALF) / DIORAMA_SIZE;
-  return Math.max(0, Math.min(GRID_SIZE - 1, t * (GRID_SIZE - 1)));
+export function worldToGridCoord(worldCoord: number, tileSize: WorldTileSize = 1): number {
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const worldHalf = getWorldHalfForTiles(tileSize);
+  const gridSize = getGridSizeForTiles(tileSize);
+  const t = (worldCoord + worldHalf) / worldSize;
+  return Math.max(0, Math.min(gridSize - 1, t * (gridSize - 1)));
 }
 
-export function gridToWorldCoord(gridCoord: number): number {
-  return (gridCoord / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
+export function gridToWorldCoord(gridCoord: number, tileSize: WorldTileSize = 1): number {
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const worldHalf = getWorldHalfForTiles(tileSize);
+  const gridSize = getGridSizeForTiles(tileSize);
+  return (gridCoord / (gridSize - 1)) * worldSize - worldHalf;
 }
 
 /** Smooth bilinear interpolation of terrain height at world (x, z) */
-export function sampleTerrainHeight(heights: Float32Array, x: number, z: number): number {
-  const gx = worldToGridCoord(x);
-  const gz = worldToGridCoord(z);
+export function sampleTerrainHeight(
+  heights: Float32Array,
+  x: number,
+  z: number,
+  tileSize?: WorldTileSize
+): number {
+  const ts = tileSize ?? inferTileSizeFromVertexCount(heights.length);
+  const gridSize = getGridSizeForTiles(ts);
+  const gx = worldToGridCoord(x, ts);
+  const gz = worldToGridCoord(z, ts);
   const x0 = Math.floor(gx);
   const z0 = Math.floor(gz);
-  const x1 = Math.min(GRID_SIZE - 1, x0 + 1);
-  const z1 = Math.min(GRID_SIZE - 1, z0 + 1);
+  const x1 = Math.min(gridSize - 1, x0 + 1);
+  const z1 = Math.min(gridSize - 1, z0 + 1);
   const fx = gx - x0;
   const fz = gz - z0;
 
-  const h00 = heights[z0 * GRID_SIZE + x0];
-  const h10 = heights[z0 * GRID_SIZE + x1];
-  const h01 = heights[z1 * GRID_SIZE + x0];
-  const h11 = heights[z1 * GRID_SIZE + x1];
+  const h00 = heights[z0 * gridSize + x0];
+  const h10 = heights[z0 * gridSize + x1];
+  const h01 = heights[z1 * gridSize + x0];
+  const h11 = heights[z1 * gridSize + x1];
 
   const hx0 = h00 + (h10 - h00) * fx;
   const hx1 = h01 + (h11 - h01) * fx;
@@ -45,11 +60,14 @@ export function samplePaintChannel(
   paint: Uint8Array,
   x: number,
   z: number,
-  channel: number
+  channel: number,
+  tileSize?: WorldTileSize
 ): number {
-  const gx = Math.round(worldToGridCoord(x));
-  const gz = Math.round(worldToGridCoord(z));
-  return paint[(gz * GRID_SIZE + gx) * PAINT_CHANNELS + channel] / 255;
+  const ts = tileSize ?? inferTileSizeFromVertexCount(Math.floor(paint.length / PAINT_CHANNELS));
+  const gridSize = getGridSizeForTiles(ts);
+  const gx = Math.round(worldToGridCoord(x, ts));
+  const gz = Math.round(worldToGridCoord(z, ts));
+  return paint[(gz * gridSize + gx) * PAINT_CHANNELS + channel] / 255;
 }
 
 /** Reads one vertex's paint weights as 0..1 floats */
@@ -80,22 +98,25 @@ export function applyPaintBrush(
   strength: number
 ): boolean {
   const { paint } = terrain;
-  const step = DIORAMA_SIZE / (GRID_SIZE - 1);
+  const tileSize = terrain.tileSize ?? inferTileSizeFromVertexCount(terrain.heights.length);
+  const gridSize = getGridSizeForTiles(tileSize);
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const step = worldSize / (gridSize - 1);
   const cellRadius = Math.ceil(radius / step);
-  const cx = Math.round(worldToGridCoord(worldX));
-  const cz = Math.round(worldToGridCoord(worldZ));
+  const cx = Math.round(worldToGridCoord(worldX, tileSize));
+  const cz = Math.round(worldToGridCoord(worldZ, tileSize));
   let changed = false;
 
-  for (let gz = Math.max(0, cz - cellRadius); gz <= Math.min(GRID_SIZE - 1, cz + cellRadius); gz++) {
-    const vz = gridToWorldCoord(gz);
-    for (let gx = Math.max(0, cx - cellRadius); gx <= Math.min(GRID_SIZE - 1, cx + cellRadius); gx++) {
-      const vx = gridToWorldCoord(gx);
+  for (let gz = Math.max(0, cz - cellRadius); gz <= Math.min(gridSize - 1, cz + cellRadius); gz++) {
+    const vz = gridToWorldCoord(gz, tileSize);
+    for (let gx = Math.max(0, cx - cellRadius); gx <= Math.min(gridSize - 1, cx + cellRadius); gx++) {
+      const vx = gridToWorldCoord(gx, tileSize);
       const dist = Math.hypot(vx - worldX, vz - worldZ);
       if (dist > radius) continue;
 
       const t = 1 - dist / radius;
       const falloff = t * t * (3 - 2 * t) * Math.min(1, strength * 0.45);
-      const idx = gz * GRID_SIZE + gx;
+      const idx = gz * gridSize + gx;
       const w = readPaintVertex(paint, idx);
 
       for (let c = 0; c < PAINT_CHANNELS; c++) {
@@ -131,25 +152,28 @@ export function applySculptBrush(
 ): boolean {
   const { ground, bank, bed } = streamPaint;
   const { heights, paint, waterLevel } = terrain;
-  const step = DIORAMA_SIZE / (GRID_SIZE - 1);
+  const tileSize = terrain.tileSize ?? inferTileSizeFromVertexCount(heights.length);
+  const gridSize = getGridSizeForTiles(tileSize);
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const step = worldSize / (gridSize - 1);
   const cellRadius = Math.ceil(radius / step);
-  const cx = Math.round(worldToGridCoord(worldX));
-  const cz = Math.round(worldToGridCoord(worldZ));
+  const cx = Math.round(worldToGridCoord(worldX, tileSize));
+  const cz = Math.round(worldToGridCoord(worldZ, tileSize));
   let changed = false;
 
   // Snapshot heights if smoothing so neighborhood average is symmetric
   const sourceHeights = brush === 'smooth' ? new Float32Array(heights) : heights;
 
-  for (let gz = Math.max(0, cz - cellRadius); gz <= Math.min(GRID_SIZE - 1, cz + cellRadius); gz++) {
-    const vz = gridToWorldCoord(gz);
-    for (let gx = Math.max(0, cx - cellRadius); gx <= Math.min(GRID_SIZE - 1, cx + cellRadius); gx++) {
-      const vx = gridToWorldCoord(gx);
+  for (let gz = Math.max(0, cz - cellRadius); gz <= Math.min(gridSize - 1, cz + cellRadius); gz++) {
+    const vz = gridToWorldCoord(gz, tileSize);
+    for (let gx = Math.max(0, cx - cellRadius); gx <= Math.min(gridSize - 1, cx + cellRadius); gx++) {
+      const vx = gridToWorldCoord(gx, tileSize);
       const dist = Math.hypot(vx - worldX, vz - worldZ);
       if (dist > radius) continue;
 
       const u = 1 - dist / radius;
       const falloff = 0.5 - 0.5 * Math.cos(u * Math.PI); // Smooth raised-cosine dome
-      const idx = gz * GRID_SIZE + gx;
+      const idx = gz * gridSize + gx;
       const curr = heights[idx];
 
       if (brush === 'raise') {
@@ -198,8 +222,8 @@ export function applySculptBrush(
           for (let ox = -1; ox <= 1; ox++) {
             const nx = gx + ox;
             const nz = gz + oz;
-            if (nx >= 0 && nx < GRID_SIZE && nz >= 0 && nz < GRID_SIZE) {
-              sum += sourceHeights[nz * GRID_SIZE + nx];
+            if (nx >= 0 && nx < gridSize && nz >= 0 && nz < gridSize) {
+              sum += sourceHeights[nz * gridSize + nx];
               count++;
             }
           }

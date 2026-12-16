@@ -1,15 +1,16 @@
 import { getBiome, DEFAULT_BIOME_ID } from '../biomes/biomeRegistry';
 import {
-  DIORAMA_HALF,
-  DIORAMA_SIZE,
-  GRID_SIZE,
+  getGridSizeForTiles,
+  getVertexCountForTiles,
+  getWorldHalfForTiles,
+  getWorldSizeForTiles,
   PAINT_CHANNELS,
-  VERTEX_COUNT,
   createId,
   createPaintBuffer,
   type LightingSettings,
   type PlacedObject,
   type TerrainData,
+  type WorldTileSize,
 } from './types';
 
 export interface PresetBlueprint {
@@ -61,16 +62,22 @@ function distToCurve(x: number, z: number, pts: Array<[number, number]>): number
   return minD;
 }
 
-export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
+export function createBlankPreset(
+  biomeId = DEFAULT_BIOME_ID,
+  tileSize: WorldTileSize = 1
+): PresetBlueprint {
   const biome = getBiome(biomeId);
-  const heights = new Float32Array(VERTEX_COUNT);
-  const paint = createPaintBuffer();
+  const gridSize = getGridSizeForTiles(tileSize);
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const worldHalf = getWorldHalfForTiles(tileSize);
+  const heights = new Float32Array(getVertexCountForTiles(tileSize));
+  const paint = createPaintBuffer(tileSize);
 
-  for (let gz = 0; gz < GRID_SIZE; gz++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const idx = gz * GRID_SIZE + gx;
-      const x = (gx / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
-      const z = (gz / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
+  for (let gz = 0; gz < gridSize; gz++) {
+    for (let gx = 0; gx < gridSize; gx++) {
+      const idx = gz * gridSize + gx;
+      const x = (gx / (gridSize - 1)) * worldSize - worldHalf;
+      const z = (gz / (gridSize - 1)) * worldSize - worldHalf;
       // Gentle natural meadow undulation
       const h =
         0.22 +
@@ -91,6 +98,7 @@ export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
       ? 'A quiet snowy square ready to sculpt from scratch'
       : 'A blank mossy square ready to sculpt from scratch',
     terrain: {
+      tileSize,
       heights,
       paint,
       waterLevel: biome.waterLevel,
@@ -105,12 +113,18 @@ export function createBlankPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
   };
 }
 
-export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBlueprint {
+export function createEnchantedBrookPreset(
+  biomeId = DEFAULT_BIOME_ID,
+  tileSize: WorldTileSize = 1
+): PresetBlueprint {
   const biome = getBiome(biomeId);
-  const heights = new Float32Array(VERTEX_COUNT);
-  const paint = createPaintBuffer();
+  const gridSize = getGridSizeForTiles(tileSize);
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const worldHalf = getWorldHalfForTiles(tileSize);
+  const heights = new Float32Array(getVertexCountForTiles(tileSize));
+  const paint = createPaintBuffer(tileSize);
 
-  // Winding turquoise brook flowing from back-right to front-left
+  // Winding turquoise brook flowing through the heart of the diorama
   const streamCurve: Array<[number, number]> = [
     [2.6, -6.4],
     [1.8, -4.0],
@@ -132,11 +146,11 @@ export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBl
     [4.9, 3.3],
   ];
 
-  for (let gz = 0; gz < GRID_SIZE; gz++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const idx = gz * GRID_SIZE + gx;
-      const x = (gx / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
-      const z = (gz / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
+  for (let gz = 0; gz < gridSize; gz++) {
+    for (let gx = 0; gx < gridSize; gx++) {
+      const idx = gz * gridSize + gx;
+      const x = (gx / (gridSize - 1)) * worldSize - worldHalf;
+      const z = (gz / (gridSize - 1)) * worldSize - worldHalf;
 
       // Rolling storybook hills higher in the back-left and back-right
       const backHill =
@@ -230,6 +244,7 @@ export function createEnchantedBrookPreset(biomeId = DEFAULT_BIOME_ID): PresetBl
     name: 'Enchanted Brook',
     subtitle: 'Winding turquoise stream, lantern bridge & woodland friends',
     terrain: {
+      tileSize,
       heights,
       paint,
       waterLevel: biome.waterLevel,
@@ -258,10 +273,16 @@ function pondDistance(x: number, z: number): number {
   return Math.hypot(rx / 2.7, rz / 1.95) / wobble;
 }
 
-export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
+export function createFrozenPondPreset(
+  biomeId = 'winter',
+  tileSize: WorldTileSize = 1
+): PresetBlueprint {
   const biome = getBiome(biomeId);
-  const heights = new Float32Array(VERTEX_COUNT);
-  const paint = createPaintBuffer();
+  const gridSize = getGridSizeForTiles(tileSize);
+  const worldSize = getWorldSizeForTiles(tileSize);
+  const worldHalf = getWorldHalfForTiles(tileSize);
+  const heights = new Float32Array(getVertexCountForTiles(tileSize));
+  const paint = createPaintBuffer(tileSize);
 
   // Trodden snowy path from the cabin door down to the pond and out the front
   const pathCurve: Array<[number, number]> = [
@@ -273,11 +294,11 @@ export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
     [3.0, 6.4],
   ];
 
-  for (let gz = 0; gz < GRID_SIZE; gz++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const idx = gz * GRID_SIZE + gx;
-      const x = (gx / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
-      const z = (gz / (GRID_SIZE - 1)) * DIORAMA_SIZE - DIORAMA_HALF;
+  for (let gz = 0; gz < gridSize; gz++) {
+    for (let gx = 0; gx < gridSize; gx++) {
+      const idx = gz * gridSize + gx;
+      const x = (gx / (gridSize - 1)) * worldSize - worldHalf;
+      const z = (gz / (gridSize - 1)) * worldSize - worldHalf;
 
       // Soft snow-drift hills, tallest at the back
       const hills =
@@ -386,6 +407,7 @@ export function createFrozenPondPreset(biomeId = 'winter'): PresetBlueprint {
     name: 'Frozen Pond',
     subtitle: 'Icy pond, glowing cabin & winter friends',
     terrain: {
+      tileSize,
       heights,
       paint,
       waterLevel: biome.waterLevel,
@@ -410,7 +432,7 @@ export interface PresetDef {
   subtitle: string;
   /** Default world name, given how many worlds already exist */
   defaultName: (count: number) => string;
-  create: () => PresetBlueprint;
+  create: (tileSize?: WorldTileSize) => PresetBlueprint;
 }
 
 export const PRESET_DEFS: PresetDef[] = [
@@ -421,7 +443,7 @@ export const PRESET_DEFS: PresetDef[] = [
     name: 'Enchanted Brook',
     subtitle: 'Stream, lantern bridge & woodland friends',
     defaultName: (n) => `Enchanted Brook #${n}`,
-    create: () => createEnchantedBrookPreset('woodland'),
+    create: (tileSize = 1) => createEnchantedBrookPreset('woodland', tileSize),
   },
   {
     id: 'blank',
@@ -430,7 +452,7 @@ export const PRESET_DEFS: PresetDef[] = [
     name: 'Fresh Meadow',
     subtitle: 'An open mossy square to build from scratch',
     defaultName: (n) => `My Meadow #${n}`,
-    create: () => createBlankPreset('woodland'),
+    create: (tileSize = 1) => createBlankPreset('woodland', tileSize),
   },
   {
     id: 'frozen_pond',
@@ -439,7 +461,7 @@ export const PRESET_DEFS: PresetDef[] = [
     name: 'Frozen Pond',
     subtitle: 'Icy pond, glowing cabin & winter friends',
     defaultName: (n) => `Frozen Pond #${n}`,
-    create: () => createFrozenPondPreset('winter'),
+    create: (tileSize = 1) => createFrozenPondPreset('winter', tileSize),
   },
   {
     id: 'blank_snow',
@@ -448,7 +470,7 @@ export const PRESET_DEFS: PresetDef[] = [
     name: 'Fresh Snowfield',
     subtitle: 'A quiet snowy square to build from scratch',
     defaultName: (n) => `My Snowfield #${n}`,
-    create: () => createBlankPreset('winter'),
+    create: (tileSize = 1) => createBlankPreset('winter', tileSize),
   },
 ];
 

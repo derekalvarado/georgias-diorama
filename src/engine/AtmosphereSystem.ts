@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BiomeAtmosphereStop, BiomeDefinition } from '../biomes/types';
-import type { LightingSettings } from '../store/types';
+import { sanitizeTileSize, type LightingSettings, type WorldTileSize } from '../store/types';
 import { mulberry32 } from './textures/noise';
 
 export interface AtmosphereState {
@@ -29,6 +29,9 @@ export class AtmosphereSystem {
   private snowPoints: THREE.Points;
   private snowMat: THREE.ShaderMaterial;
   private biome: BiomeDefinition;
+  private tileSize: WorldTileSize;
+  private maxSnowCount = MAX_SNOW_FLAKES;
+  private maxSparkleCount = MAX_SPARKLES;
 
   private curSunDir = new THREE.Vector3(0.5, 0.7, 0.5).normalize();
   private curSunColor = new THREE.Color('#FFD599');
@@ -37,8 +40,9 @@ export class AtmosphereSystem {
   private snowFallAccum = 0;
   private windDriftAccum = 0;
 
-  constructor(biome: BiomeDefinition) {
+  constructor(biome: BiomeDefinition, tileSize: WorldTileSize = 1) {
     this.biome = biome;
+    this.tileSize = sanitizeTileSize(tileSize);
 
     // 1. Storybook Sky Dome with soft pastel gradient, sun glow, & twinkling stars
     const skyGeo = new THREE.SphereGeometry(75, 32, 24);
@@ -144,19 +148,23 @@ export class AtmosphereSystem {
     this.snowPoints = snow.points;
     this.snowMat = snow.mat;
     this.group.add(this.snowPoints);
+
+    this.applyTileSizeScaling();
   }
 
-  private createSnowSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
-    const count = MAX_SNOW_FLAKES;
+  private createSnowGeometry(tileSize: WorldTileSize): { geo: THREE.BufferGeometry; count: number } {
+    const scale = tileSize === 1 ? 1 : tileSize === 2 ? 2.2 : 3.5;
+    const count = Math.round(MAX_SNOW_FLAKES * scale);
+    const span = 11.6 * tileSize;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     const speeds = new Float32Array(count);
     const sizes = new Float32Array(count);
     const rng = mulberry32(27182);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (rng() - 0.5) * 11.6;
+      positions[i * 3] = (rng() - 0.5) * span;
       positions[i * 3 + 1] = rng() * 6.4;
-      positions[i * 3 + 2] = (rng() - 0.5) * 11.6;
+      positions[i * 3 + 2] = (rng() - 0.5) * span;
       phases[i] = rng() * Math.PI * 2;
       speeds[i] = 0.32 + rng() * 0.42;
       sizes[i] = 3.6 + rng() * 5.2;
@@ -166,6 +174,12 @@ export class AtmosphereSystem {
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
     geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    return { geo, count };
+  }
+
+  private createSnowSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
+    const { geo, count } = this.createSnowGeometry(this.tileSize);
+    this.maxSnowCount = count;
 
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -176,6 +190,7 @@ export class AtmosphereSystem {
         uWindOffset: { value: 0 },
         uBreeze: { value: 0.4 },
         uNightFactor: { value: 0 },
+        uSpan: { value: 11.6 * this.tileSize },
       },
       vertexShader: /* glsl */ `
         attribute float aPhase;
@@ -185,6 +200,7 @@ export class AtmosphereSystem {
         uniform float uFallTime;
         uniform float uWindOffset;
         uniform float uBreeze;
+        uniform float uSpan;
         varying float vAlpha;
 
         void main() {
@@ -194,8 +210,9 @@ export class AtmosphereSystem {
           // Lazy flutter plus smooth sideways wind drift that scales with Breeze slider
           pos.x += sin(uTime * 0.8 + aPhase) * (0.14 + uBreeze * 0.28) + uWindOffset * (0.65 + aSpeed * 0.65);
           pos.z += cos(uTime * 0.65 + aPhase * 1.3) * (0.14 + uBreeze * 0.16) + uWindOffset * 0.22;
-          pos.x = mod(pos.x + 5.8, 11.6) - 5.8;
-          pos.z = mod(pos.z + 5.8, 11.6) - 5.8;
+          float halfSpan = uSpan * 0.5;
+          pos.x = mod(pos.x + halfSpan, uSpan) - halfSpan;
+          pos.z = mod(pos.z + halfSpan, uSpan) - halfSpan;
           // Fade in at the top and out near the ground
           vAlpha = smoothstep(-0.1, 0.4, pos.y) * (1.0 - smoothstep(5.6, 6.3, pos.y));
           vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
@@ -221,17 +238,19 @@ export class AtmosphereSystem {
     return { points, mat };
   }
 
-  private createSparkleSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
-    const count = MAX_SPARKLES;
+  private createSparkleGeometry(tileSize: WorldTileSize): { geo: THREE.BufferGeometry; count: number } {
+    const scale = tileSize === 1 ? 1 : tileSize === 2 ? 2.2 : 3.5;
+    const count = Math.round(MAX_SPARKLES * scale);
+    const span = 11.4 * tileSize;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     const sizes = new Float32Array(count);
     const rng = mulberry32(31415);
 
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (rng() - 0.5) * 11.4;
+      positions[i * 3] = (rng() - 0.5) * span;
       positions[i * 3 + 1] = 0.45 + rng() * 3.8;
-      positions[i * 3 + 2] = (rng() - 0.5) * 11.4;
+      positions[i * 3 + 2] = (rng() - 0.5) * span;
       phases[i] = rng() * Math.PI * 2;
       sizes[i] = 14 + rng() * 20;
     }
@@ -240,6 +259,12 @@ export class AtmosphereSystem {
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    return { geo, count };
+  }
+
+  private createSparkleSystem(): { points: THREE.Points; mat: THREE.ShaderMaterial } {
+    const { geo, count } = this.createSparkleGeometry(this.tileSize);
+    this.maxSparkleCount = count;
 
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -251,6 +276,7 @@ export class AtmosphereSystem {
         uBreeze: { value: 0.4 },
         uNightFactor: { value: 0 },
         uOpacity: { value: 1 },
+        uSpan: { value: 11.4 * this.tileSize },
       },
       vertexShader: /* glsl */ `
         attribute float aPhase;
@@ -259,6 +285,7 @@ export class AtmosphereSystem {
         uniform float uWindOffset;
         uniform float uBreeze;
         uniform float uNightFactor;
+        uniform float uSpan;
         varying float vGlow;
 
         void main() {
@@ -266,8 +293,9 @@ export class AtmosphereSystem {
           pos.x += sin(uTime * 0.55 + aPhase) * (0.36 + uBreeze * 0.34) + uWindOffset * 0.28;
           pos.y += sin(uTime * 0.9 + aPhase * 1.7) * 0.26;
           pos.z += cos(uTime * 0.48 + aPhase * 1.3) * (0.36 + uBreeze * 0.22);
-          pos.x = mod(pos.x + 5.7, 11.4) - 5.7;
-          pos.z = mod(pos.z + 5.7, 11.4) - 5.7;
+          float halfSpan = uSpan * 0.5;
+          pos.x = mod(pos.x + halfSpan, uSpan) - halfSpan;
+          pos.z = mod(pos.z + halfSpan, uSpan) - halfSpan;
 
           float pulse = 0.5 + 0.5 * sin(uTime * (1.8 + uNightFactor * 1.8) + aPhase * 3.0);
           vGlow = mix(0.42, 1.0, uNightFactor) * (0.35 + pulse * 0.65);
@@ -296,7 +324,43 @@ export class AtmosphereSystem {
 
     const points = new THREE.Points(geo, mat);
     points.renderOrder = 4;
+    points.frustumCulled = false;
     return { points, mat };
+  }
+
+  private applyTileSizeScaling(): void {
+    const ts = this.tileSize;
+    this.skyMesh.scale.setScalar(ts === 1 ? 1 : ts === 2 ? 1.6 : 2.3);
+
+    // Keep shadow map at 2048x2048 for smooth iPad FPS; widen frustum moderately & track pan focus
+    const frustum = ts === 1 ? 9.5 : ts === 2 ? 16.0 : 22.0;
+    this.sunLight.shadow.camera.left = -frustum;
+    this.sunLight.shadow.camera.right = frustum;
+    this.sunLight.shadow.camera.top = frustum;
+    this.sunLight.shadow.camera.bottom = -frustum;
+    this.sunLight.shadow.camera.far = ts === 1 ? 38 : ts === 2 ? 58 : 78;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+  }
+
+  public setTileSize(tileSize: WorldTileSize): void {
+    const clean = sanitizeTileSize(tileSize);
+    if (clean === this.tileSize) return;
+    this.tileSize = clean;
+
+    this.applyTileSizeScaling();
+
+    // Rebuild snow & sparkle point clouds for the new board span
+    this.snowPoints.geometry.dispose();
+    const snow = this.createSnowGeometry(clean);
+    this.snowPoints.geometry = snow.geo;
+    this.maxSnowCount = snow.count;
+    this.snowMat.uniforms.uSpan.value = 11.6 * clean;
+
+    this.sparklePoints.geometry.dispose();
+    const sparkle = this.createSparkleGeometry(clean);
+    this.sparklePoints.geometry = sparkle.geo;
+    this.maxSparkleCount = sparkle.count;
+    this.sparkleMat.uniforms.uSpan.value = 11.4 * clean;
   }
 
   private sampleAtmosphere(hour: number): {
@@ -337,7 +401,11 @@ export class AtmosphereSystem {
     };
   }
 
-  public applyLighting(settings: LightingSettings, elapsedTime: number): AtmosphereState {
+  public applyLighting(
+    settings: LightingSettings,
+    elapsedTime: number,
+    focusCenter?: { x: number; z: number }
+  ): AtmosphereState {
     const sample = this.sampleAtmosphere(settings.timeOfDay);
     this.curNightFactor = sample.nightFactor;
     this.curSunColor.copy(sample.sun);
@@ -353,12 +421,17 @@ export class AtmosphereSystem {
         : 0.42 + Math.abs(rawElev) * 0.35;
     const effectiveAz = rawElev >= 0.08 ? azRad : azRad + Math.PI;
 
-    const dist = 16;
+    const dist = this.tileSize === 1 ? 16 : this.tileSize === 2 ? 24 : 32;
     const sx = Math.cos(elevAngle) * Math.cos(effectiveAz) * dist;
     const sy = Math.sin(elevAngle) * dist;
     const sz = Math.cos(elevAngle) * Math.sin(effectiveAz) * dist;
 
-    this.sunLight.position.set(sx, sy, sz);
+    // On larger 2x2 / 3x3 worlds, gently follow the camera focus so shadows stay crisp where she's looking
+    const fx = this.tileSize > 1 && focusCenter ? focusCenter.x * 0.75 : 0;
+    const fz = this.tileSize > 1 && focusCenter ? focusCenter.z * 0.75 : 0;
+    this.sunLight.target.position.set(fx, 0, fz);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position.set(fx + sx, sy, fz + sz);
     this.sunLight.color.copy(sample.sun);
     this.sunLight.intensity = sample.sunIntensity;
 
@@ -368,7 +441,7 @@ export class AtmosphereSystem {
     this.hemiLight.groundColor.copy(sample.ambGround);
     this.hemiLight.intensity = sample.ambIntensity;
 
-    this.fillLight.position.set(-sx * 0.6, Math.max(5, sy * 0.5), -sz * 0.6);
+    this.fillLight.position.set(fx - sx * 0.6, Math.max(5, sy * 0.5), fz - sz * 0.6);
     this.fillLight.intensity = 0.25 + (1 - sample.nightFactor) * 0.22;
 
     // Update sky dome
@@ -393,9 +466,9 @@ export class AtmosphereSystem {
 
     const snowy = this.biome.particleStyle === 'snowflakes';
     const snowCount =
-      particleAmt <= 0 ? 0 : Math.max(12, Math.round(MAX_SNOW_FLAKES * Math.pow(particleAmt, 1.35)));
+      particleAmt <= 0 ? 0 : Math.max(12, Math.round(this.maxSnowCount * Math.pow(particleAmt, 1.35)));
     const sparkleCount =
-      particleAmt <= 0 ? 0 : Math.max(8, Math.round(MAX_SPARKLES * Math.pow(particleAmt, 1.25)));
+      particleAmt <= 0 ? 0 : Math.max(8, Math.round(this.maxSparkleCount * Math.pow(particleAmt, 1.25)));
 
     this.sparklePoints.geometry.setDrawRange(0, sparkleCount);
     this.snowPoints.geometry.setDrawRange(0, snowCount);

@@ -3,9 +3,11 @@ import {
   CURRENT_SCHEMA_VERSION,
   createId,
   deserializeTerrain,
-  serializeTerrain,
+  inferTileSizeFromVertexCount,
   sanitizeCamera,
   sanitizeLighting,
+  sanitizeTileSize,
+  serializeTerrain,
   type CameraPlacement,
   type LightingSettings,
   type PlacedObject,
@@ -48,13 +50,20 @@ export function migrateRecord(raw: SavedDioramaRecord): SavedDioramaRecord {
       `World "${raw.name}" was saved by a newer app version (schema ${version}); opening it anyway.`
     );
   }
+  const tileSize =
+    raw.tileSize !== undefined
+      ? sanitizeTileSize(raw.tileSize)
+      : raw.terrain?.tileSize !== undefined
+        ? sanitizeTileSize(raw.terrain.tileSize)
+        : inferTileSizeFromVertexCount(raw.terrain?.heights?.length ?? 0);
   return {
     ...raw,
     schemaVersion: Math.max(1, Math.min(version, CURRENT_SCHEMA_VERSION)),
     biomeId: raw.biomeId || 'woodland',
+    tileSize,
     placedObjects: Array.isArray(raw.placedObjects) ? raw.placedObjects : [],
     lighting: sanitizeLighting(raw.lighting),
-    camera: sanitizeCamera(raw.camera),
+    camera: sanitizeCamera(raw.camera, tileSize),
   };
 }
 
@@ -79,11 +88,13 @@ export async function saveDioramaRecord(params: {
   camera?: CameraPlacement | null;
 }): Promise<SavedDioramaSummary> {
   const now = Date.now();
+  const tileSize = sanitizeTileSize(params.terrain.tileSize);
   const record: SavedDioramaRecord = {
     id: params.id,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     name: params.name.trim() || 'Untitled Diorama',
     biomeId: params.biomeId,
+    tileSize,
     createdAt: params.createdAt,
     updatedAt: now,
     thumbnailDataUrl: params.thumbnailDataUrl,
@@ -101,6 +112,7 @@ export async function saveDioramaRecord(params: {
     id: record.id,
     name: record.name,
     biomeId: record.biomeId,
+    tileSize,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     thumbnailDataUrl: record.thumbnailDataUrl,

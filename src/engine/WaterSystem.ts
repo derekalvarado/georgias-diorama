@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import type { BiomeDefinition } from '../biomes/types';
-import { DIORAMA_HALF, DIORAMA_SIZE, GRID_SIZE, type TerrainData } from '../store/types';
-import { gridToWorldCoord } from './terrainMath';
+import {
+  getGridSizeForTiles,
+  getWorldHalfForTiles,
+  getWorldSizeForTiles,
+  sanitizeTileSize,
+  type TerrainData,
+  type WorldTileSize,
+} from '../store/types';
+import { gridToWorldCoord, worldToGridCoord } from './terrainMath';
+import type { DirtyBrushRegion } from './TerrainSystem';
 
 /**
  * Renders the sparkling translucent turquoise stream surface (with shoreline foam and
@@ -19,13 +27,18 @@ export class WaterSystem {
   private edgeWallMesh: THREE.Mesh;
   private edgeWallGeo: THREE.BufferGeometry;
   private edgeWallMat: THREE.ShaderMaterial;
+  private tileSize: WorldTileSize;
 
-  constructor(biome: BiomeDefinition) {
+  constructor(biome: BiomeDefinition, tileSize: WorldTileSize = 1) {
+    this.tileSize = sanitizeTileSize(tileSize);
+    const gridSize = getGridSizeForTiles(this.tileSize);
+    const worldSize = getWorldSizeForTiles(this.tileSize);
+
     // 1. Top water surface matching terrain grid resolution
-    this.surfaceGeo = new THREE.PlaneGeometry(DIORAMA_SIZE, DIORAMA_SIZE, GRID_SIZE - 1, GRID_SIZE - 1);
+    this.surfaceGeo = new THREE.PlaneGeometry(worldSize, worldSize, gridSize - 1, gridSize - 1);
     this.surfaceGeo.rotateX(-Math.PI / 2);
 
-    const depthArray = new Float32Array(GRID_SIZE * GRID_SIZE);
+    const depthArray = new Float32Array(gridSize * gridSize);
     this.depthAttr = new THREE.BufferAttribute(depthArray, 1);
     this.surfaceGeo.setAttribute('aDepth', this.depthAttr);
 
@@ -221,11 +234,59 @@ export class WaterSystem {
     this.group.add(this.edgeWallMesh);
   }
 
-  public syncFromTerrainData(terrain: TerrainData): void {
+  public setTileSize(tileSize: WorldTileSize): void {
+    const clean = sanitizeTileSize(tileSize);
+    if (clean === this.tileSize) return;
+    this.tileSize = clean;
+
+    const gridSize = getGridSizeForTiles(clean);
+    const worldSize = getWorldSizeForTiles(clean);
+    this.surfaceGeo.dispose();
+    this.surfaceGeo = new THREE.PlaneGeometry(worldSize, worldSize, gridSize - 1, gridSize - 1);
+    this.surfaceGeo.rotateX(-Math.PI / 2);
+
+    const depthArray = new Float32Array(gridSize * gridSize);
+    this.depthAttr = new THREE.BufferAttribute(depthArray, 1);
+    this.surfaceGeo.setAttribute('aDepth', this.depthAttr);
+    this.surfaceMesh.geometry = this.surfaceGeo;
+  }
+
+  public syncFromTerrainData(terrain: TerrainData, dirtyRegion?: DirtyBrushRegion): void {
+    const terrainTiles = sanitizeTileSize(terrain.tileSize);
+    if (terrainTiles !== this.tileSize) {
+      this.setTileSize(terrainTiles);
+      dirtyRegion = undefined;
+    }
+
     const wl = terrain.waterLevel;
     this.surfaceMesh.position.y = wl;
 
     const depths = this.depthAttr.array as Float32Array;
+    if (dirtyRegion) {
+      const gridSize = getGridSizeForTiles(this.tileSize);
+      const step = getWorldSizeForTiles(this.tileSize) / (gridSize - 1);
+      const cellPad = Math.ceil(dirtyRegion.radius / step) + 2;
+      const cx = Math.round(worldToGridCoord(dirtyRegion.x, this.tileSize));
+      const cz = Math.round(worldToGridCoord(dirtyRegion.z, this.tileSize));
+      const minGx = Math.max(0, cx - cellPad);
+      const maxGx = Math.min(gridSize - 1, cx + cellPad);
+      const minGz = Math.max(0, cz - cellPad);
+      const maxGz = Math.min(gridSize - 1, cz + cellPad);
+
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const i = gz * gridSize + gx;
+          depths[i] = wl - terrain.heights[i];
+        }
+      }
+      this.depthAttr.needsUpdate = true;
+
+      if (minGx === 0 || maxGx === gridSize - 1 || minGz === 0 || maxGz === gridSize - 1) {
+        this.rebuildEdgeWalls(terrain.heights, wl);
+      }
+      return;
+    }
+
     for (let i = 0; i < terrain.heights.length; i++) {
       depths[i] = wl - terrain.heights[i];
     }
@@ -235,6 +296,8 @@ export class WaterSystem {
   }
 
   private rebuildEdgeWalls(heights: Float32Array, wl: number): void {
+    const gridSize = getGridSizeForTiles(this.tileSize);
+    const worldHalf = getWorldHalfForTiles(this.tileSize);
     const positions: number[] = [];
     const uvs: number[] = [];
 
@@ -243,7 +306,7 @@ export class WaterSystem {
       outOffsetX: number,
       outOffsetZ: number
     ) => {
-      for (let i = 0; i < GRID_SIZE - 1; i++) {
+      for (let i = 0; i < gridSize - 1; i++) {
         const p0 = getPoint(i);
         const p1 = getPoint(i + 1);
         if (p0.h >= wl - 0.005 && p1.h >= wl - 0.005) continue;
@@ -251,8 +314,8 @@ export class WaterSystem {
         const bot0 = Math.min(wl, p0.h);
         const bot1 = Math.min(wl, p1.h);
         const top = wl;
-        const u0 = i / (GRID_SIZE - 1);
-        const u1 = (i + 1) / (GRID_SIZE - 1);
+        const u0 = i / (gridSize - 1);
+        const u1 = (i + 1) / (gridSize - 1);
 
         const x0 = p0.x + outOffsetX;
         const z0 = p0.z + outOffsetZ;
@@ -284,9 +347,9 @@ export class WaterSystem {
     // Front (+Z)
     pushWallSide(
       (i) => ({
-        x: gridToWorldCoord(i),
-        z: DIORAMA_HALF,
-        h: heights[(GRID_SIZE - 1) * GRID_SIZE + i],
+        x: gridToWorldCoord(i, this.tileSize),
+        z: worldHalf,
+        h: heights[(gridSize - 1) * gridSize + i],
       }),
       0,
       eps
@@ -294,11 +357,11 @@ export class WaterSystem {
     // Right (+X)
     pushWallSide(
       (i) => {
-        const gz = GRID_SIZE - 1 - i;
+        const gz = gridSize - 1 - i;
         return {
-          x: DIORAMA_HALF,
-          z: gridToWorldCoord(gz),
-          h: heights[gz * GRID_SIZE + (GRID_SIZE - 1)],
+          x: worldHalf,
+          z: gridToWorldCoord(gz, this.tileSize),
+          h: heights[gz * gridSize + (gridSize - 1)],
         };
       },
       eps,
@@ -307,10 +370,10 @@ export class WaterSystem {
     // Back (-Z)
     pushWallSide(
       (i) => {
-        const gx = GRID_SIZE - 1 - i;
+        const gx = gridSize - 1 - i;
         return {
-          x: gridToWorldCoord(gx),
-          z: -DIORAMA_HALF,
+          x: gridToWorldCoord(gx, this.tileSize),
+          z: -worldHalf,
           h: heights[gx],
         };
       },
@@ -320,9 +383,9 @@ export class WaterSystem {
     // Left (-X)
     pushWallSide(
       (i) => ({
-        x: -DIORAMA_HALF,
-        z: gridToWorldCoord(i),
-        h: heights[i * GRID_SIZE],
+        x: -worldHalf,
+        z: gridToWorldCoord(i, this.tileSize),
+        h: heights[i * gridSize],
       }),
       -eps,
       0

@@ -1,9 +1,45 @@
-export const GRID_SIZE = 65;
+export type WorldTileSize = 1 | 2 | 3;
+export const WORLD_TILE_SIZES: readonly WorldTileSize[] = [1, 2, 3];
+export const BASE_GRID_CELLS = 64;
+export const GRID_SIZE = BASE_GRID_CELLS + 1;
 export const VERTEX_COUNT = GRID_SIZE * GRID_SIZE;
 export const DIORAMA_SIZE = 12;
 export const DIORAMA_HALF = DIORAMA_SIZE / 2;
 export const BASE_BOTTOM_Y = -2.25;
 export const CURRENT_SCHEMA_VERSION = 1;
+
+export function sanitizeTileSize(raw: unknown): WorldTileSize {
+  if (raw === 2 || raw === 3) return raw;
+  return 1;
+}
+
+export function getGridSizeForTiles(tileSize: WorldTileSize = 1): number {
+  return tileSize * BASE_GRID_CELLS + 1;
+}
+
+export function getVertexCountForTiles(tileSize: WorldTileSize = 1): number {
+  const g = getGridSizeForTiles(tileSize);
+  return g * g;
+}
+
+export function getWorldSizeForTiles(tileSize: WorldTileSize = 1): number {
+  return tileSize * DIORAMA_SIZE;
+}
+
+export function getWorldHalfForTiles(tileSize: WorldTileSize = 1): number {
+  return getWorldSizeForTiles(tileSize) / 2;
+}
+
+export function getCameraEdgeLimit(tileSize: WorldTileSize = 1): number {
+  return getWorldHalfForTiles(tileSize) - 0.35;
+}
+
+/** Infers tileSize (1, 2, or 3) from a terrain heights array length in O(1) */
+export function inferTileSizeFromVertexCount(vertexCount: number): WorldTileSize {
+  if (vertexCount === getVertexCountForTiles(3)) return 3;
+  if (vertexCount === getVertexCountForTiles(2)) return 2;
+  return 1;
+}
 /**
  * Paint weights per vertex. Channels 0..3 are the forest layers (the original
  * schemaVersion 1 RGBA splat), channels 4..7 the winter layers.
@@ -11,6 +47,8 @@ export const CURRENT_SCHEMA_VERSION = 1;
 export const PAINT_CHANNELS = 8;
 
 export interface TerrainData {
+  /** Number of 12×12 base squares per side (1 = 1×1, 2 = 2×2, 3 = 3×3) */
+  tileSize: WorldTileSize;
   heights: Float32Array;
   /** PAINT_CHANNELS weights per vertex (forest 0..3, winter 4..7), summing to ~255 */
   paint: Uint8Array;
@@ -60,15 +98,16 @@ function finiteOr(v: unknown, fallback: number): number {
 }
 
 /** Cleans a camera from a saved record; returns null if it is missing or unusable */
-export function sanitizeCamera(raw: unknown): CameraPlacement | null {
+export function sanitizeCamera(raw: unknown, tileSize: WorldTileSize = 1): CameraPlacement | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
   if (typeof c.x !== 'number' || typeof c.z !== 'number') return null;
   if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) return null;
+  const edgeLimit = getCameraEdgeLimit(tileSize);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   return {
-    x: clamp(c.x, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
-    z: clamp(c.z, -CAMERA_EDGE_LIMIT, CAMERA_EDGE_LIMIT),
+    x: clamp(c.x, -edgeLimit, edgeLimit),
+    z: clamp(c.z, -edgeLimit, edgeLimit),
     height: clamp(finiteOr(c.height, CAMERA_HEIGHTS.mid), 0.15, 3),
     yaw: finiteOr(c.yaw, 0),
     pitch: clamp(finiteOr(c.pitch, 0), CAMERA_MIN_PITCH, CAMERA_MAX_PITCH),
@@ -113,6 +152,8 @@ export function sanitizeLighting(raw: unknown): LightingSettings {
 }
 
 export interface SerializedTerrainData {
+  /** Number of 12×12 base squares per side (absent in older 1×1 saves) */
+  tileSize?: WorldTileSize;
   heights: number[];
   /** Forest layer weights, 4 per vertex (unchanged schemaVersion 1 layout) */
   paint: number[];
@@ -126,6 +167,8 @@ export interface SavedDioramaRecord {
   schemaVersion: number;
   name: string;
   biomeId: string;
+  /** Number of 12×12 base squares per side (absent in older 1×1 saves) */
+  tileSize?: WorldTileSize;
   createdAt: number;
   updatedAt: number;
   thumbnailDataUrl: string | null;
@@ -140,6 +183,8 @@ export interface SavedDioramaSummary {
   id: string;
   name: string;
   biomeId: string;
+  /** Number of 12×12 base squares per side (absent in older 1×1 saves) */
+  tileSize?: WorldTileSize;
   createdAt: number;
   updatedAt: number;
   thumbnailDataUrl: string | null;
@@ -160,21 +205,23 @@ export interface HistorySnapshot {
 
 export function cloneTerrainData(t: TerrainData): TerrainData {
   return {
+    tileSize: sanitizeTileSize(t.tileSize),
     heights: new Float32Array(t.heights),
     paint: new Uint8Array(t.paint),
     waterLevel: t.waterLevel,
   };
 }
 
-export function createPaintBuffer(): Uint8Array {
-  return new Uint8Array(VERTEX_COUNT * PAINT_CHANNELS);
+export function createPaintBuffer(tileSize: WorldTileSize = 1): Uint8Array {
+  return new Uint8Array(getVertexCountForTiles(tileSize) * PAINT_CHANNELS);
 }
 
 /** Splits the 8-channel paint buffer into two 4-channel halves (forest, winter) */
 export function splitPaint(paint: Uint8Array): [Uint8Array, Uint8Array] {
-  const a = new Uint8Array(VERTEX_COUNT * 4);
-  const b = new Uint8Array(VERTEX_COUNT * 4);
-  for (let i = 0; i < VERTEX_COUNT; i++) {
+  const vertexCount = Math.floor(paint.length / PAINT_CHANNELS);
+  const a = new Uint8Array(vertexCount * 4);
+  const b = new Uint8Array(vertexCount * 4);
+  for (let i = 0; i < vertexCount; i++) {
     const src = i * PAINT_CHANNELS;
     const dst = i * 4;
     a[dst] = paint[src];
@@ -191,7 +238,9 @@ export function splitPaint(paint: Uint8Array): [Uint8Array, Uint8Array] {
 
 export function serializeTerrain(t: TerrainData): SerializedTerrainData {
   const [forest, winter] = splitPaint(t.paint);
+  const tileSize = sanitizeTileSize(t.tileSize);
   return {
+    tileSize,
     heights: Array.from(t.heights, (v) => Math.round(v * 1000) / 1000),
     paint: Array.from(forest),
     paint2: Array.from(winter),
@@ -200,20 +249,26 @@ export function serializeTerrain(t: TerrainData): SerializedTerrainData {
 }
 
 export function deserializeTerrain(s: SerializedTerrainData): TerrainData {
-  const heights = new Float32Array(VERTEX_COUNT);
-  const paint = createPaintBuffer();
-  for (let i = 0; i < Math.min(VERTEX_COUNT, s.heights.length); i++) {
+  const tileSize =
+    s.tileSize !== undefined
+      ? sanitizeTileSize(s.tileSize)
+      : inferTileSizeFromVertexCount(s.heights?.length ?? 0);
+  const vertexCount = getVertexCountForTiles(tileSize);
+  const heights = new Float32Array(vertexCount);
+  const paint = createPaintBuffer(tileSize);
+  for (let i = 0; i < Math.min(vertexCount, s.heights.length); i++) {
     heights[i] = s.heights[i];
   }
   const forest = s.paint ?? [];
   const winter = s.paint2 ?? [];
-  for (let v = 0; v < VERTEX_COUNT; v++) {
+  for (let v = 0; v < vertexCount; v++) {
     for (let c = 0; c < 4; c++) {
       paint[v * PAINT_CHANNELS + c] = forest[v * 4 + c] ?? 0;
       paint[v * PAINT_CHANNELS + 4 + c] = winter[v * 4 + c] ?? 0;
     }
   }
   return {
+    tileSize,
     heights,
     paint,
     waterLevel: s.waterLevel,

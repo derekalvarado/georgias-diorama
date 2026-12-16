@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   Copy,
   MoreHorizontal,
@@ -15,7 +16,7 @@ import { getBiome, listBiomes } from '../biomes/biomeRegistry';
 import type { BiomeDefinition } from '../biomes/types';
 import { listPresetsForBiome, type PresetDef } from '../store/presets';
 import { useDioramaStore } from '../store/useDioramaStore';
-import type { SavedDioramaSummary } from '../store/types';
+import type { SavedDioramaSummary, WorldTileSize } from '../store/types';
 
 const POLAROID_TILTS = ['-1.3deg', '1.1deg', '-0.8deg', '1.4deg', '-1.0deg', '0.9deg'];
 
@@ -317,6 +318,192 @@ function SnowfieldIllustration({ showcase = false }: { showcase?: boolean }) {
   );
 }
 
+/** Illustrated isometric 1x1, 2x2, or 3x3 diorama block for the world size picker */
+function WorldSizeIllustration({
+  tileSize,
+  isWinter,
+}: {
+  tileSize: WorldTileSize;
+  isWinter: boolean;
+}) {
+  // Isometric projection scaled so 1x1 looks cozy, 2x2 looks spacious, 3x3 looks grand
+  const halfSpan = tileSize === 1 ? 30 : tileSize === 2 ? 44 : 56;
+  const rx = halfSpan;
+  const ry = halfSpan * 0.48;
+  const depth = tileSize === 1 ? 19 : tileSize === 2 ? 16 : 14;
+  const cx = 90;
+  const cy = tileSize === 1 ? 68 : tileSize === 2 ? 66 : 64;
+
+  const iso = (u: number, v: number): [number, number] => {
+    // u, v in [0..1] along the two isometric axes
+    const du = u - 0.5;
+    const dv = v - 0.5;
+    return [cx + (du - dv) * rx, cy + (du + dv) * ry];
+  };
+
+  const topPt = iso(0, 0);
+  const rightPt = iso(1, 0);
+  const botPt = iso(1, 1);
+  const leftPt = iso(0, 1);
+
+  const skyTop = isWinter ? '#B9D3EE' : '#BFE5F5';
+  const skyBot = isWinter ? '#F3E6EA' : '#EFF8EE';
+  const topFill = isWinter ? '#F5F9FE' : '#79BA5B';
+  const topStroke = isWinter ? '#B4C5DF' : '#4D8F5B';
+  const seamStroke = isWinter ? '#C5D4E8' : '#589D53';
+  const leftWall = isWinter ? '#94817A' : '#A67E56';
+  const rightWall = isWinter ? '#7D6B66' : '#8C6744';
+  const wallStroke = isWinter ? '#6E5E5A' : '#7A5A3A';
+  const gradId = `sizeSky_${tileSize}_${isWinter ? 'w' : 'f'}`;
+
+  const gridLines: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  for (let i = 1; i < tileSize; i++) {
+    const f = i / tileSize;
+    const [ax, ay] = iso(f, 0);
+    const [bx, by] = iso(f, 1);
+    gridLines.push({ x1: ax, y1: ay, x2: bx, y2: by });
+    const [cx1, cy1] = iso(0, f);
+    const [dx1, dy1] = iso(1, f);
+    gridLines.push({ x1: cx1, y1: cy1, x2: dx1, y2: dy1 });
+  }
+
+  return (
+    <svg viewBox="0 0 180 124" className="h-full w-full" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={skyTop} />
+          <stop offset="100%" stopColor={skyBot} />
+        </linearGradient>
+      </defs>
+      <rect width="180" height="124" fill={`url(#${gradId})`} />
+
+      {/* Subtle storybook clouds / snow flurries */}
+      {isWinter ? (
+        <g fill="#FFFFFF" opacity="0.9">
+          <circle cx="28" cy="20" r="1.8" />
+          <circle cx="62" cy="14" r="1.4" />
+          <circle cx="138" cy="18" r="1.8" />
+          <circle cx="154" cy="34" r="1.4" />
+        </g>
+      ) : (
+        <g fill="#FFFFFF" opacity="0.86">
+          <ellipse cx="38" cy="24" rx="15" ry="6.5" />
+          <ellipse cx="47" cy="20" rx="10" ry="5.5" />
+          <ellipse cx="144" cy="22" rx="14" ry="6" />
+        </g>
+      )}
+
+      {/* Soft floating drop shadow under the diorama island */}
+      <ellipse
+        cx={cx}
+        cy={botPt[1] + depth + 6}
+        rx={rx * 0.78}
+        ry={ry * 0.42}
+        fill="#233832"
+        opacity="0.11"
+      />
+
+      {/* Left cutaway wall */}
+      <polygon
+        points={`${leftPt[0]},${leftPt[1]} ${botPt[0]},${botPt[1]} ${botPt[0]},${botPt[1] + depth} ${leftPt[0]},${leftPt[1] + depth}`}
+        fill={leftWall}
+        stroke={wallStroke}
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      {/* Right cutaway wall */}
+      <polygon
+        points={`${rightPt[0]},${rightPt[1]} ${botPt[0]},${botPt[1]} ${botPt[0]},${botPt[1] + depth} ${rightPt[0]},${rightPt[1] + depth}`}
+        fill={rightWall}
+        stroke={wallStroke}
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+
+      {/* Snow lip on winter cutaway */}
+      {isWinter && (
+        <>
+          <polygon
+            points={`${leftPt[0]},${leftPt[1]} ${botPt[0]},${botPt[1]} ${botPt[0]},${botPt[1] + 5} ${leftPt[0]},${leftPt[1] + 5}`}
+            fill="#E4ECF7"
+          />
+          <polygon
+            points={`${rightPt[0]},${rightPt[1]} ${botPt[0]},${botPt[1]} ${botPt[0]},${botPt[1] + 5} ${rightPt[0]},${rightPt[1] + 5}`}
+            fill="#D3DEEE"
+          />
+        </>
+      )}
+
+      {/* Top square surface */}
+      <polygon
+        points={`${topPt[0]},${topPt[1]} ${rightPt[0]},${rightPt[1]} ${botPt[0]},${botPt[1]} ${leftPt[0]},${leftPt[1]}`}
+        fill={topFill}
+        stroke={topStroke}
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+
+      {/* Tile subdivision lines showing 2x2 or 3x3 squares */}
+      {gridLines.map((l, idx) => (
+        <line
+          key={idx}
+          x1={l.x1}
+          y1={l.y1}
+          x2={l.x2}
+          y2={l.y2}
+          stroke={seamStroke}
+          strokeWidth="1.5"
+          strokeDasharray="3.5 2.5"
+          opacity="0.9"
+        />
+      ))}
+
+      {/* Cute little center tree / sparkle landmark so the scale reads immediately */}
+      <g transform={`translate(${cx}, ${cy - 1})`}>
+        {isWinter ? (
+          <>
+            <polygon points="0,-13 6,-2 -6,-2" fill="#3B6D57" stroke="#284B3C" strokeWidth="1" />
+            <polygon points="0,-13 4,-6 -4,-6" fill="#FFFFFF" />
+            <rect x="-1.3" y="-2" width="2.6" height="3.5" fill="#74513B" />
+          </>
+        ) : (
+          <>
+            <rect x="-1.4" y="-3" width="2.8" height="4.5" fill="#7D5236" />
+            <circle cx="0" cy="-7" r="5.5" fill="#4C904B" stroke="#366B36" strokeWidth="1" />
+            <circle cx="-1.5" cy="-8.5" r="2.2" fill="#77BE63" opacity="0.7" />
+          </>
+        )}
+      </g>
+    </svg>
+  );
+}
+
+const WORLD_SIZE_OPTIONS: Array<{
+  tileSize: WorldTileSize;
+  title: string;
+  badge: string;
+  subtitle: string;
+}> = [
+  {
+    tileSize: 1,
+    title: 'Single Square',
+    badge: '1×1',
+    subtitle: 'Cozy classic diorama',
+  },
+  {
+    tileSize: 2,
+    title: '2×2 Squares',
+    badge: '2×2',
+    subtitle: '4× space to build',
+  },
+  {
+    tileSize: 3,
+    title: '3×3 Squares',
+    badge: '3×3',
+    subtitle: '9× giant world',
+  },
+];
+
 /** Picture for a starter preset card */
 function PresetPicture({ preset, baseUrl }: { preset: PresetDef; baseUrl: string }) {
   const biome = getBiome(preset.biomeId);
@@ -347,6 +534,8 @@ export function StartScreen() {
   const biomes = listBiomes();
   const [selectedBiomeId, setSelectedBiomeId] = useState(biomes[0]?.id ?? 'woodland');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [pendingPreset, setPendingPreset] = useState<PresetDef | null>(null);
+  const [openedSizeFromNewModal, setOpenedSizeFromNewModal] = useState(false);
   const [menuWorldId, setMenuWorldId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -362,7 +551,11 @@ export function StartScreen() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsNewModalOpen(false);
+        if (pendingPreset) {
+          setPendingPreset(null);
+        } else {
+          setIsNewModalOpen(false);
+        }
         setMenuWorldId(null);
         setEditingId(null);
         setConfirmDeleteId(null);
@@ -370,7 +563,7 @@ export function StartScreen() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [pendingPreset]);
 
   const handlePlayHero = () => {
     if (latestWorld) {
@@ -393,9 +586,24 @@ export function StartScreen() {
     setEditingId(null);
   };
 
-  const handleCreateFromPreset = (preset: string) => {
+  const handleChoosePreset = (preset: PresetDef, fromNewModal: boolean) => {
     setIsNewModalOpen(false);
-    startNewWorld(preset, selectedBiomeId);
+    setOpenedSizeFromNewModal(fromNewModal);
+    setPendingPreset(preset);
+  };
+
+  const handleConfirmWorldSize = (tileSize: WorldTileSize) => {
+    if (!pendingPreset) return;
+    const presetId = pendingPreset.id;
+    const biomeId = pendingPreset.biomeId;
+    setPendingPreset(null);
+    setIsNewModalOpen(false);
+    startNewWorld(presetId, biomeId, tileSize);
+  };
+
+  const handleBackToPresetPicker = () => {
+    setPendingPreset(null);
+    setIsNewModalOpen(true);
   };
 
   return (
@@ -548,7 +756,7 @@ export function StartScreen() {
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() => startNewWorld(preset.id, selectedBiomeId)}
+                      onClick={() => handleChoosePreset(preset, false)}
                       className="polaroid-card group relative flex flex-col p-2.5 pb-3 text-center"
                       style={{ transform: `rotate(${i % 2 === 0 ? '-1.3deg' : '1.2deg'})` }}
                     >
@@ -617,6 +825,13 @@ export function StartScreen() {
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
                             />
                           </button>
+
+                          {/* Subtle size badge for 2x2 and 3x3 worlds */}
+                          {world.tileSize && world.tileSize > 1 && (
+                            <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-[#DFCCA8] bg-[#FFF8E7]/92 px-2 py-0.5 text-[11px] font-extrabold text-[#233832] shadow-sm">
+                              {world.tileSize}×{world.tileSize}
+                            </span>
+                          )}
 
                           {/* Subtle single corner options button (keeps admin clutter off the card) */}
                           <button
@@ -825,7 +1040,7 @@ export function StartScreen() {
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => handleCreateFromPreset(preset.id)}
+                  onClick={() => handleChoosePreset(preset, true)}
                   className="polaroid-card group flex flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
                 >
                   <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#DCEBE2]">
@@ -835,6 +1050,86 @@ export function StartScreen() {
                     {preset.name}
                   </span>
                   <span className="text-xs font-semibold text-[#5B6F66]">{preset.subtitle}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== FOLLOW-UP WORLD SIZE CHOOSER MODAL ==================== */}
+      {pendingPreset && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C382F]/50 p-4 backdrop-blur-[3px]"
+          onClick={() => setPendingPreset(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="world-size-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="storybook-surface drawer-enter-up relative w-full max-w-[660px] rounded-[28px] p-5 sm:p-6"
+          >
+            {/* Washi tape top decorative strip */}
+            <span
+              className="washi-tape washi-butter -top-2.5 left-1/2 -translate-x-1/2 rotate-2"
+              aria-hidden="true"
+            />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                {openedSizeFromNewModal && (
+                  <button
+                    type="button"
+                    onClick={handleBackToPresetPicker}
+                    aria-label="Back to world style"
+                    className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#DFCCA8] bg-[#F4E8CE] text-[#233832] transition hover:bg-[#EADBB9] active:scale-95"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                )}
+                <div>
+                  <h2
+                    id="world-size-title"
+                    className="font-display text-2xl font-bold text-[#233832]"
+                  >
+                    Pick your world size
+                  </h2>
+                  <p className="text-sm font-semibold text-[#5B6F66]">{pendingPreset.name}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingPreset(null)}
+                aria-label="Close"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#DFCCA8] bg-[#F4E8CE] text-[#233832] transition hover:bg-[#EADBB9] active:scale-95"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Three visual Polaroid size choices: 1x1, 2x2, 3x3 */}
+            <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              {WORLD_SIZE_OPTIONS.map((option) => (
+                <button
+                  key={option.tileSize}
+                  type="button"
+                  onClick={() => handleConfirmWorldSize(option.tileSize)}
+                  className="polaroid-card group flex min-h-[160px] flex-col rounded-xl p-2.5 pb-3.5 text-left transition hover:-translate-y-0.5 active:scale-[0.98]"
+                >
+                  <div className="relative aspect-[180/124] w-full overflow-hidden rounded-lg bg-[#DCEBE2]">
+                    <WorldSizeIllustration
+                      tileSize={option.tileSize}
+                      isWinter={getBiome(pendingPreset.biomeId).group === 'winter'}
+                    />
+                    <span className="absolute right-2 top-2 rounded-full border border-[#DFCCA8] bg-[#FFF8E7]/95 px-2 py-0.5 text-xs font-extrabold text-[#233832] shadow-sm">
+                      {option.badge}
+                    </span>
+                  </div>
+                  <span className="font-display mt-2.5 text-lg font-bold text-[#233832]">
+                    {option.title}
+                  </span>
+                  <span className="text-xs font-semibold text-[#5B6F66]">{option.subtitle}</span>
                 </button>
               ))}
             </div>

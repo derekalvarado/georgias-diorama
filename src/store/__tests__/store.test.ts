@@ -250,5 +250,42 @@ describe('winter wonderland', () => {
     expect(rec.lighting.sparkles).toBeGreaterThan(0);
     expect(rec.lighting.sparkles).toBeLessThanOrEqual(1);
     expect(rec.lighting.breeze).toBe(0);
+    expect(rec.tileSize).toBe(1);
+  });
+
+  it('supports 2x2 and 3x3 worlds across presets, serialization, undo/redo, and camera bounds', () => {
+    const store = useDioramaStore.getState();
+
+    // 2x2 Enchanted Brook
+    store.startNewWorld('enchanted_brook', 'woodland', 2);
+    const s2 = useDioramaStore.getState();
+    expect(s2.terrain.tileSize).toBe(2);
+    expect(s2.terrain.heights.length).toBe(129 * 129);
+    expect(s2.terrain.paint.length).toBe(129 * 129 * 8);
+
+    const restored2 = deserializeTerrain(serializeTerrain(s2.terrain));
+    expect(restored2.tileSize).toBe(2);
+    expect(restored2.heights.length).toBe(129 * 129);
+
+    // 3x3 Frozen Pond
+    store.startNewWorld('frozen_pond', 'winter', 3);
+    const s3 = useDioramaStore.getState();
+    expect(s3.terrain.tileSize).toBe(3);
+    expect(s3.terrain.heights.length).toBe(193 * 193);
+
+    // Camera can be placed in outer tiles (beyond the 1x1 ±6 border)
+    s3.placeCamera(14.5, -13.2, 0.5);
+    expect(useDioramaStore.getState().camera).toMatchObject({ x: 14.5, z: -13.2 });
+
+    // Undo / redo preserves tileSize
+    useDioramaStore.getState().undo();
+    expect(useDioramaStore.getState().terrain.tileSize).toBe(3);
+    useDioramaStore.getState().redo();
+    expect(useDioramaStore.getState().terrain.tileSize).toBe(3);
+
+    // Legacy serialized terrain without tileSize infers size from vertex count
+    const raw3 = serializeTerrain(s3.terrain);
+    delete raw3.tileSize;
+    expect(deserializeTerrain(raw3).tileSize).toBe(3);
   });
 });
